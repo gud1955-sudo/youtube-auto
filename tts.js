@@ -295,7 +295,8 @@ state.fish = { key: "", model: "s2.1-pro-free", voice: null };
 const FISH_API = "https://api.fish.audio";
 function fishBody(text, v) {
   return { engine: "fish", model: state.fish.model, text, reference_id: v.voice_id, format: "wav", sample_rate: 24000,
-    prosody: { speed: Math.max(0.5, Math.min(2, +v.speed || 1)), volume: 0 }, latency: "normal", normalize: true };
+    prosody: { speed: 1, volume: 0 }, latency: "normal", normalize: true,
+    _speed: Math.max(0.5, Math.min(2, +v.speed || 1)) }; // 속도는 받은 뒤 제작기에서 직접 맞춤 (Fish 쪽 속도 설정이 일부 모델에서 안 먹음)
 }
 async function fishFetch(path, opts = {}) {
   let r;
@@ -314,12 +315,15 @@ async function fishFetch(path, opts = {}) {
   return r;
 }
 async function fishRequest(body) {
-  const { engine, model, ...req } = body;
+  const { engine, model, _speed, ...req } = body;
   for (let i = 0; ; i++) {
     try {
       const r = await fishFetch("/v1/tts", { method: "POST", headers: { "Content-Type": "application/json", model }, body: JSON.stringify(req) });
       const blob = await r.blob();
       if (!blob.size) throw new ApiError("Fish Audio가 음성을 돌려주지 않았습니다.", true);
+      if (_speed && Math.abs(_speed - 1) > 0.005) {
+        try { return wavStretch(await blob.arrayBuffer(), _speed); } catch (e) { console.warn("속도 조절 실패, 원래 속도로", e); }
+      }
       return new Blob([blob], { type: "audio/wav" });
     } catch (e) {
       if (!e.retry || i >= 4) throw e;
@@ -385,3 +389,45 @@ async function initFish() {
   setEngine(await store.get("ttsEngine", "google"));
 }
 initFish();
+
+// ───────── 목소리 높이는 그대로 두고 빠르기만 바꾸기 (WSOLA) ─────────
+function wavParse(buf) {
+  const dv = new DataView(buf); let p = 12, fmt = null, data = null;
+  while (p + 8 <= dv.byteLength) {
+    const id = String.fromCharCode(dv.getUint8(p), dv.getUint8(p + 1), dv.getUint8(p + 2), dv.getUint8(p + 3)); let size = dv.getUint32(p + 4, true);
+    if (id === "fmt ") fmt = { ch: dv.getUint16(p + 10, true), rate: dv.getUint32(p + 12, true), bits: dv.getUint16(p + 22, true) };
+    if (id === "data") { if (size === 0 || size === 0xffffffff || p + 8 + size > dv.byteLength) size = dv.byteLength - p - 8; data = { off: p + 8, size }; break; }
+    p += 8 + size + (size & 1);
+  }
+  if (!fmt || !data || fmt.bits !== 16) throw new Error("지원하지 않는 wav");
+  const n = Math.floor(data.size / 2 / fmt.ch), out = new Float32Array(n);
+  for (let i = 0; i < n; i++) { let s = 0; for (let c = 0; c < fmt.ch; c++) s += dv.getInt16(data.off + (i * fmt.ch + c) * 2, true); out[i] = s / fmt.ch / 32768; }
+  return { rate: fmt.rate, pcm: out };
+}
+function wavEncode(pcm, rate) {
+  const b = new ArrayBuffer(44 + pcm.length * 2), dv = new DataView(b), w = (o, s) => [...s].forEach((ch, i) => dv.setUint8(o + i, ch.charCodeAt(0)));
+  w(0, "RIFF"); dv.setUint32(4, 36 + pcm.length * 2, true); w(8, "WAVE"); w(12, "fmt "); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+  dv.setUint32(24, rate, true); dv.setUint32(28, rate * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, "data"); dv.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i++) dv.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 32767, true);
+  return new Blob([b], { type: "audio/wav" });
+}
+function timeStretch(x, rate, speed) {
+  const N = Math.round(rate * 0.04), Hs = N >> 1, tol = Math.round(rate * 0.012), Ha = Hs * speed;
+  const win = Float32Array.from({ length: N }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N));
+  const outLen = Math.ceil(x.length / speed) + N, y = new Float32Array(outLen), norm = new Float32Array(outLen);
+  let prev = 0; // 직전에 쓴 구간의 시작 (입력 위치)
+  for (let k = 0, o = 0; ; k++, o += Hs) {
+    const center = Math.round(k * Ha); if (center + N + tol >= x.length) break;
+    let best = center;
+    if (k > 0) { // 직전 조각의 자연스러운 이어짐(prev+Hs)과 가장 닮은 곳을 ±tol 안에서 찾음
+      const ref = prev + Hs; let bs = -Infinity;
+      for (let d = -tol; d <= tol; d += 2) { const s0 = center + d; if (s0 < 0) continue; let c = 0; for (let i = 0; i < Hs; i += 2) c += x[ref + i] * x[s0 + i]; if (c > bs) { bs = c; best = s0; } }
+    }
+    for (let i = 0; i < N; i++) { y[o + i] += x[best + i] * win[i]; norm[o + i] += win[i]; }
+    prev = best;
+  }
+  let end = outLen; while (end > 0 && norm[end - 1] < 1e-3) end--;
+  for (let i = 0; i < end; i++) if (norm[i] > 1e-3) y[i] /= norm[i];
+  return y.subarray(0, end);
+}
+function wavStretch(buf, speed) { const { rate, pcm } = wavParse(buf); return wavEncode(timeStretch(pcm, rate, speed), rate); }
