@@ -74,6 +74,7 @@ function gInput(text, voice) {
 const _ttsBody = ttsBody, _ttsRequest = ttsRequest;
 ttsBody = function (text, v, emotion, intensity, prev, next) {
   if (state.mode !== "google") return _ttsBody(text, v, emotion, intensity, prev, next);
+  if (state.g.engine === "fish") return fishBody(text, v);
   return {
     engine: "google",
     input: gInput(text, v.voice_id),
@@ -82,6 +83,7 @@ ttsBody = function (text, v, emotion, intensity, prev, next) {
   };
 };
 ttsRequest = async function (body) {
+  if (body.engine === "fish") return fishRequest(body);
   if (state.mode !== "google" && body.engine !== "google") return _ttsRequest(body);
   const { engine, ...req } = body;
   let j;
@@ -206,22 +208,26 @@ function gRenderPicks() {
 
 // 기존 파이프라인이 쓰는 "내레이션" 목소리 설정에 반영
 function gSyncCast() {
-  const g = state.g;
-  state.cast[CFG.narrator] = { ...(state.cast[CFG.narrator] || {}), voice_id: g.voice, speed: g.speed, pitch: 0, emotion: "normal" };
+  const g = state.g, fish = g.engine === "fish";
+  const vid = fish ? state.fish.voice?.id : g.voice;
+  state.cast[CFG.narrator] = { ...(state.cast[CFG.narrator] || {}), voice_id: vid, speed: g.speed, pitch: 0, emotion: "normal" };
   const st = $("#g-voice-state");
-  st.textContent = g.voice ? "✓ 선택됨" : "목소리 선택 필요"; st.className = "state " + (g.voice ? "ok" : "warn");
+  st.textContent = vid ? "✓ 선택됨" : "목소리 선택 필요"; st.className = "state " + (vid ? "ok" : "warn");
+  const fst = $("#f-voice-state"); if (fst) { fst.textContent = state.fish.voice?.id ? `✓ ${state.fish.voice.title}` : "목소리 선택 필요"; fst.className = "state " + (state.fish.voice?.id ? "ok" : "warn"); }
+  const top = $("#g-key-state"); if (top && fish) { top.textContent = state.fish.key ? "✓ Fish Audio" : ""; top.className = "state ok"; }
 }
 
 async function gPreview(btn) {
   const g = state.g;
-  if (!g.voice) return toast("먼저 목소리를 고르세요");
+  if (g.engine === "fish") { if (!state.fish.key) return toast("Fish Audio API 키를 먼저 저장하세요"); if (!state.fish.voice?.id) return toast("먼저 Fish Audio 목소리를 고르세요"); }
+  else if (!g.voice) return toast("먼저 목소리를 고르세요");
   btn.disabled = true; const old = btn.textContent; btn.textContent = "…";
   try {
     // 대본이 있으면 대본 앞부분(약 200자)을 읽어 줌
     let text = GTTS.sample;
     const lines = (state.scenes || []).flatMap((sc) => sc.lines.map((l) => l.text)).filter(Boolean);
     if (lines.length) { text = ""; for (const l of lines) { if (text && (text + " " + l).length > 220) break; text += (text ? " " : "") + l; } text = text.slice(0, 400); }
-    const body = ttsBody(text, { voice_id: g.voice, speed: g.speed }, "normal", 1, "", "");
+    const body = ttsBody(text, { voice_id: g.engine === "fish" ? state.fish.voice.id : g.voice, speed: g.speed }, "normal", 1, "", "");
     const key = "gpv:" + await sha1(JSON.stringify(body));
     let rec = await idb.get(key);
     if (!rec) { rec = { blob: await ttsRequest(body) }; await idb.put(key, rec); }
@@ -281,3 +287,101 @@ async function initGoogle() {
   gLoadVoices(false);
 }
 initGoogle();
+
+
+// ───────── Fish Audio 음성 (선택) ─────────
+// POST https://api.fish.audio/v1/tts  (Authorization: Bearer 키, 헤더 model: s2.1-pro-free 등)
+state.fish = { key: "", model: "s2.1-pro-free", voice: null };
+const FISH_API = "https://api.fish.audio";
+function fishBody(text, v) {
+  return { engine: "fish", model: state.fish.model, text, reference_id: v.voice_id, format: "wav", sample_rate: 24000,
+    prosody: { speed: Math.max(0.5, Math.min(2, +v.speed || 1)), volume: 0 }, latency: "normal", normalize: true };
+}
+async function fishFetch(path, opts = {}) {
+  let r;
+  try {
+    r = await fetch(FISH_API + path, { ...opts, headers: { Authorization: "Bearer " + state.fish.key, ...(opts.headers || {}) } });
+  } catch (e) {
+    throw new ApiError("Fish Audio 서버에 연결하지 못했습니다. 인터넷 연결을 확인하세요. 계속 안 되면 Fish Audio가 웹사이트에서 직접 부르는 것을 막고 있는 것일 수 있습니다.", true);
+  }
+  if (!r.ok) {
+    let msg = ""; try { const j = await r.json(); msg = j.message || j.detail || JSON.stringify(j); } catch { /* 무시 */ }
+    if (r.status === 401) throw new ApiError("Fish Audio API 키가 맞지 않습니다. 키를 다시 확인해 주세요.", false);
+    if (r.status === 402) throw new ApiError("Fish Audio 잔액이 부족합니다. 무료 모델(s2.1-pro-free)로 바꾸거나 충전해 주세요.", false);
+    if (r.status === 429) throw new ApiError("Fish Audio 요청이 너무 많습니다. 잠시 뒤 다시 시도합니다.", true);
+    throw new ApiError(`Fish Audio 오류 (${r.status}) ${msg}`, r.status >= 500);
+  }
+  return r;
+}
+async function fishRequest(body) {
+  const { engine, model, ...req } = body;
+  for (let i = 0; ; i++) {
+    try {
+      const r = await fishFetch("/v1/tts", { method: "POST", headers: { "Content-Type": "application/json", model }, body: JSON.stringify(req) });
+      const blob = await r.blob();
+      if (!blob.size) throw new ApiError("Fish Audio가 음성을 돌려주지 않았습니다.", true);
+      return new Blob([blob], { type: "audio/wav" });
+    } catch (e) {
+      if (!e.retry || i >= 4) throw e;
+      await sleep(1500 * (i + 1));
+    }
+  }
+}
+async function fishSearch() {
+  const box = $("#f-list"), info = $("#f-info");
+  if (!state.fish.key) return toast("Fish Audio API 키를 먼저 저장하세요");
+  const q = $("#f-q").value.trim();
+  info.textContent = "찾는 중…"; box.innerHTML = "";
+  try {
+    const p = new URLSearchParams({ page_size: "24", page_number: "1", sort_by: "score", language: "ko" });
+    if (q) p.set("title", q);
+    const j = await (await fishFetch("/model?" + p.toString())).json();
+    const items = (j.items || []).filter((m) => m.type !== "svc");
+    info.textContent = items.length ? `한국어 목소리 ${j.total ?? items.length}개 중 인기순 ${items.length}개` : "찾은 목소리가 없습니다. 다른 낱말로 찾아보세요.";
+    for (const m of items) {
+      const sample = (Array.isArray(m.samples) ? m.samples[0] : m.samples)?.audio;
+      const play = el("button", { class: "btn ghost sm", type: "button", title: "견본 듣기", onclick: () => { if (!sample) return toast("견본 소리가 없는 목소리입니다"); const pl = $("#player"); pl.src = sample; pl.play().catch(() => {}); } }, "▶");
+      const pick = el("button", { class: "btn sm", type: "button", onclick: () => fishPick({ id: m._id, title: m.title }) }, "선택");
+      box.append(el("div", { class: "f-item" + (state.fish.voice?.id === m._id ? " on" : "") },
+        m.cover_image ? el("img", { src: m.cover_image.startsWith("http") ? m.cover_image : "https://public-platform.r2.fish.audio/" + m.cover_image, alt: "" }) : el("span", { class: "f-noimg" }, "🎙"),
+        el("div", { class: "f-meta" }, el("b", {}, m.title || "(이름 없음)"), el("small", {}, `${m.author?.nickname || ""} · 사용 ${(m.task_count || 0).toLocaleString()}회`)),
+        play, pick));
+    }
+  } catch (e) { info.textContent = e.message || String(e); }
+}
+function fishPick(v) {
+  state.fish.voice = v; store.set("fishVoice", v);
+  document.querySelectorAll(".f-item").forEach((x) => x.classList.remove("on"));
+  gSyncCast(); toast(`Fish Audio 목소리: ${v.title}`);
+}
+function setEngine(e) {
+  state.g.engine = e; store.set("ttsEngine", e);
+  document.querySelectorAll("[data-engine]").forEach((x) => (x.hidden = x.dataset.engine !== e));
+  document.querySelectorAll('input[name="engine"]').forEach((r) => (r.checked = r.value === e));
+  const usage = $("#g-usage"); if (usage) usage.hidden = e !== "google";
+  gSyncCast();
+}
+async function initFish() {
+  if (!$("#f-key")) return;
+  state.fish.key = await store.get("fishKey", "");
+  state.fish.model = await store.get("fishModel", "s2.1-pro-free");
+  state.fish.voice = await store.get("fishVoice", null);
+  if (state.fish.key) { $("#f-key").value = state.fish.key; $("#f-key-state").textContent = "✓ 저장됨"; $("#f-key-state").className = "state ok"; }
+  $("#f-model").value = state.fish.model;
+  $("#f-model").onchange = (e) => { state.fish.model = e.target.value; store.set("fishModel", state.fish.model); };
+  $("#f-key-save").onclick = async () => {
+    state.fish.key = $("#f-key").value.trim(); await store.set("fishKey", state.fish.key);
+    $("#f-key-state").textContent = state.fish.key ? "✓ 저장됨" : ""; $("#f-key-state").className = "state ok";
+    toast(state.fish.key ? "Fish Audio API 키를 저장했습니다" : "키를 지웠습니다"); gSyncCast();
+  };
+  $("#f-search").onclick = fishSearch;
+  $("#f-q").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); fishSearch(); } };
+  $("#f-id-use").onclick = () => {
+    const raw = $("#f-id").value.trim(); const id = (raw.match(/[0-9a-f]{32}/i) || [])[0];
+    if (!id) return toast("목소리 주소나 ID를 찾지 못했습니다 (fish.audio/m/… 주소를 붙여넣으세요)");
+    fishPick({ id, title: "직접 넣은 목소리 " + id.slice(0, 6) });
+  };
+  document.querySelectorAll('input[name="engine"]').forEach((r) => (r.onchange = () => setEngine(r.value)));
+  setEngine(await store.get("ttsEngine", "google"));
+}
+initFish();

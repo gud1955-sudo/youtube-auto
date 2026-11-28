@@ -1372,7 +1372,11 @@ async function build() {
     if (!state.vrew.srt) return toast("브루 자막 파일(.srt)을 먼저 넣으세요");
   }
   if (!state.scenes.length) return toast("대본을 먼저 넣으세요");
-  if (!mock && state.mode === "google") {
+  if (!mock && state.mode === "google" && state.g?.engine === "fish") {
+    if (!state.fish?.key) return toast("1번 칸에 Fish Audio API 키를 먼저 저장하세요");
+    if (!state.fish.voice?.id) return toast("Fish Audio 목소리를 먼저 고르세요");
+    gSyncCast();
+  } else if (!mock && state.mode === "google") {
     if (!state.g?.key) return toast("1번 칸에 구글 API 키를 먼저 저장하세요");
     if (!state.g.voice) return toast("목소리를 먼저 고르세요");
     gSyncCast();
