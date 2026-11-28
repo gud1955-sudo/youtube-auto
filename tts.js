@@ -291,8 +291,8 @@ initGoogle();
 
 // ───────── Fish Audio 음성 (선택) ─────────
 // POST https://api.fish.audio/v1/tts  (Authorization: Bearer 키, 헤더 model: s2.1-pro-free 등)
-state.fish = { key: "", model: "s2.1-pro-free", voice: null };
-const FISH_API = "https://api.fish.audio";
+state.fish = { key: "", model: "s2.1-pro-free", voice: null, proxy: "" };
+const fishBase = () => (state.fish.proxy || "https://api.fish.audio").replace(/\/+$/, "");
 function fishBody(text, v) {
   return { engine: "fish", model: state.fish.model, text, reference_id: v.voice_id, format: "wav", sample_rate: 24000,
     prosody: { speed: 1, volume: 0 }, latency: "normal", normalize: true,
@@ -301,9 +301,10 @@ function fishBody(text, v) {
 async function fishFetch(path, opts = {}) {
   let r;
   try {
-    r = await fetch(FISH_API + path, { ...opts, headers: { Authorization: "Bearer " + state.fish.key, ...(opts.headers || {}) } });
+    if (!state.fish.proxy) throw new ApiError("Fish Audio 중계 주소를 먼저 넣어 주세요 (1번 칸 → Fish Audio → 중계 주소).", false);
+    r = await fetch(fishBase() + path, { ...opts, headers: { Authorization: "Bearer " + state.fish.key, ...(opts.headers || {}) } });
   } catch (e) {
-    throw new ApiError("Fish Audio 서버에 연결하지 못했습니다. 인터넷 연결을 확인하세요. 계속 안 되면 Fish Audio가 웹사이트에서 직접 부르는 것을 막고 있는 것일 수 있습니다.", true);
+    throw new ApiError("중계 주소에 연결하지 못했습니다. 주소가 맞는지, Cloudflare에서 배포(Deploy)했는지 확인하세요.", true);
   }
   if (!r.ok) {
     let msg = ""; try { const j = await r.json(); msg = j.message || j.detail || JSON.stringify(j); } catch { /* 무시 */ }
@@ -371,6 +372,18 @@ async function initFish() {
   state.fish.model = await store.get("fishModel", "s2.1-pro-free");
   state.fish.voice = await store.get("fishVoice", null);
   if (state.fish.key) { $("#f-key").value = state.fish.key; $("#f-key-state").textContent = "✓ 저장됨"; $("#f-key-state").className = "state ok"; }
+  state.fish.proxy = await store.get("fishProxy", "");
+  const pState = (t, ok) => { $("#f-proxy-state").textContent = t; $("#f-proxy-state").className = "state" + (ok ? " ok" : ""); };
+  if (state.fish.proxy) { $("#f-proxy").value = state.fish.proxy; pState("✓ 저장됨", true); }
+  $("#f-proxy-save").onclick = async () => {
+    let v = $("#f-proxy").value.trim().replace(/\/+$/, "");
+    if (v && !/^https?:\/\//.test(v)) v = "https://" + v;
+    state.fish.proxy = v; $("#f-proxy").value = v; await store.set("fishProxy", v);
+    if (!v) return pState("", false);
+    pState("확인 중…", false);
+    try { const r = await fetch(v + "/"); pState(r.ok ? "✓ 연결됨" : `연결 오류 (${r.status})`, r.ok); }
+    catch { pState("연결 안 됨 — 주소·배포 확인", false); }
+  };
   $("#f-model").value = state.fish.model;
   $("#f-model").onchange = (e) => { state.fish.model = e.target.value; store.set("fishModel", state.fish.model); };
   $("#f-key-save").onclick = async () => {

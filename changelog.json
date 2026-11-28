@@ -1,5 +1,12 @@
 [
   {
+    "version": "4.34.0",
+    "date": "2026-11-28",
+    "notes": [
+      "Fish Audio 중계 주소 칸 추가 — Fish Audio는 웹사이트에서 직접 부를 수 없어 Cloudflare 무료 중계(tools/fish-worker.js)를 거쳐 부름"
+    ]
+  },
+  {
     "version": "4.33.1",
     "date": "2026-11-28",
     "notes": [
