@@ -62,11 +62,8 @@ function gInput(text, voice) {
   const lv = +(state.g?.pause ?? 2);
   const hasComma = /[,，]/.test(text), hasSent = lv > 0 && SENT_END.test(text); SENT_END.lastIndex = 0;
   if (!hasComma && !hasSent) return { text };
-  if (/Chirp3-HD|Chirp-HD/i.test(voice || "")) {
-    let t = text.replace(/([,，])\s*/g, "$1 [pause short] ");
-    if (lv > 0) t = t.replace(SENT_END, `$1 ${G_PAUSE[lv][0]} `);
-    return { markup: t.trim() };
-  }
+  // Chirp 목소리는 쉼 표시([pause])를 넣으면 그 앞 글자를 가끔 빼먹음 → 글자 그대로 보내고, 문장 사이 쉼은 제작기가 무음으로 넣음
+  if (/Chirp3-HD|Chirp-HD/i.test(voice || "")) return { text };
   let t = escXml(text).replace(/([,，])\s*/g, '$1<break time="280ms"/> ');
   if (lv > 0) t = t.replace(SENT_END, `$1<break time="${G_PAUSE[lv][1]}"/> `);
   return { ssml: `<speak>${t}</speak>` };
@@ -227,10 +224,17 @@ async function gPreview(btn) {
     let text = GTTS.sample;
     const lines = (state.scenes || []).flatMap((sc) => sc.lines.map((l) => l.text)).filter(Boolean);
     if (lines.length) { text = ""; for (const l of lines) { if (text && (text + " " + l).length > 220) break; text += (text ? " " : "") + l; } text = text.slice(0, 400); }
-    const body = ttsBody(text, { voice_id: g.engine === "fish" ? state.fish.voice.id : g.voice, speed: g.speed }, "normal", 1, "", "");
-    const key = "gpv:" + await sha1(JSON.stringify(body));
+    // 실제 영상과 똑같이: 문장마다 따로 읽고 사이에 쉼을 넣어 이어 붙임
+    const vv = { voice_id: g.engine === "fish" ? state.fish.voice.id : g.voice, speed: g.speed };
+    const sents = splitSentences(text), gap = SENT_GAP[+(g.pause ?? 2)] ?? 0.6;
+    const key = "gpv2:" + await sha1(JSON.stringify([sents, ttsBody("", vv, "normal", 1, "", ""), gap]));
     let rec = await idb.get(key);
-    if (!rec) { rec = { blob: await ttsRequest(body) }; await idb.put(key, rec); }
+    if (!rec) {
+      const parts = await Promise.all(sents.map(async (t) => decodeAudio(await (await ttsRequest(ttsBody(t, vv, "normal", 1, "", ""))).arrayBuffer())));
+      const gs = Math.round(gap * CFG.sampleRate), all = new Float32Array(parts.reduce((a, x) => a + x.length, 0) + gs * (parts.length - 1));
+      let o = 0; parts.forEach((x, i) => { all.set(x, o); o += x.length + (i < parts.length - 1 ? gs : 0); });
+      rec = { blob: wavEncode(all, CFG.sampleRate) }; await idb.put(key, rec);
+    }
     const p = $("#player"); p.src = URL.createObjectURL(rec.blob); await p.play();
   } catch (e) { toast("미리 듣기 실패: " + (e.message || e), 8000); }
   finally { btn.disabled = false; btn.textContent = old; }

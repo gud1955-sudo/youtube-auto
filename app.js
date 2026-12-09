@@ -22,7 +22,7 @@ const CFG = {
   subMargin: 70,
   narColor: "#FFFFFF", diaColor: "#FFE45C",
   narrator: "내레이션",
-  ttsConcurrency: 2,
+  ttsConcurrency: 4,
   previewSample: "안녕하세요. 오늘도 귀한 이야기 한 편 들려드리겠습니다.",
 };
 const FORCE_MEMORY_SAVE = PARAMS.get("nosave") === "1"; // 테스트용
@@ -1462,6 +1462,21 @@ async function build() {
   }
 }
 
+// 구글·Fish 음성: 문장 하나씩 따로 읽히고, 문장 사이 쉼은 제작기가 직접 넣음
+// (쉼 표시를 글 속에 넣으면 구글 Chirp 목소리가 그 앞 글자를 가끔 삼킴 — '~습니다'가 '~습'으로 끊기는 문제)
+const SENT_GAP = { 0: 0.12, 1: 0.35, 2: 0.6, 3: 1.0 };
+function splitSentences(text) {
+  const sents = (text.match(/[^.?!…]+[.?!…]*["'”’」』)]*\s*/g) || [text]).map((x) => x.trim()).filter(Boolean);
+  const out = [];
+  for (const x of sents) {
+    // 아주 짧은 문장(예: "네.")은 다음 문장과 붙여 읽음
+    if (out.length && charCount(out[out.length - 1]) < 6) out[out.length - 1] += " " + x;
+    else out.push(x);
+  }
+  if (out.length > 1 && charCount(out[out.length - 1]) < 6) out[out.length - 2] += " " + out.pop();
+  return out.flatMap((x) => splitLong(x));
+}
+
 async function prepareJobs(scenes, mock) {
   const flat = []; for (const sc of scenes) for (const l of sc.lines) flat.push(l);
   const jobs = [];
@@ -1471,7 +1486,7 @@ async function prepareJobs(scenes, mock) {
     const v = state.cast[who] || castDefault(who);
     const emo = l.emotion || v.emotion || "smart";
     const inten = l.intensity ?? 1;
-    const pieces = splitLong(l.text);
+    const pieces = state.mode === "google" ? splitSentences(l.text) : splitLong(l.text);
     l.pieces = [];
     for (let k = 0; k < pieces.length; k++) {
       let prev = k === 0 ? (flat[i - 1]?.text || "") : pieces[k - 1];
@@ -1479,6 +1494,7 @@ async function prepareJobs(scenes, mock) {
       if (emo !== "smart") prev = next = "";
       const body = ttsBody(pieces[k], { ...v, voice_id: v.voice_id || "mock" }, emo, inten, prev, next);
       const job = { text: pieces[k], body, key: (mock ? "mock:" : "tts:") + await sha1(JSON.stringify(body)) };
+      if (state.mode === "google" && k < pieces.length - 1) job.gapAfter = SENT_GAP[+(state.g?.pause ?? 2)] ?? 0.6;
       l.pieces.push(job); jobs.push(job);
     }
   }
@@ -1546,7 +1562,10 @@ function buildTimeline(scenes, preRoll = 0) {
   flat.forEach(([si, l], i) => {
     const sc = scenes[si];
     if (l === sc.lines[0]) sc.start = si === 0 ? 0 : s / sr;
-    for (const p of l.pieces) { p.start = s / sr; p.dur = p.samples / sr; segs.push({ job: p }); s += p.samples; }
+    for (const p of l.pieces) {
+      p.start = s / sr; p.dur = p.samples / sr; segs.push({ job: p }); s += p.samples;
+      if (p.gapAfter) { const g = Math.round(p.gapAfter * sr); segs.push({ silence: g }); s += g; }
+    }
     let gap;
     if (i + 1 < flat.length) {
       const [nsi, nl] = flat[i + 1];
