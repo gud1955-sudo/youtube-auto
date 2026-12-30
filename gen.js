@@ -14,6 +14,7 @@ const GEM = {
     nb2: { id: "gemini-3.1-flash-image", label: "Nano Banana 2", price: 0.067 },
     nb: { id: "gemini-2.5-flash-image", label: "Nano Banana (2027년 3월 종료)", price: 0.039 },
   },
+  video: { id: "gemini-omni-1.2-flash", perSec: 0.07 },
   concurrency: 3,
   krw: 1400,
 };
@@ -31,7 +32,8 @@ const PORTRAIT_SUFFIX =
 
 state.gen = {
   key: "", model: "nb21",
-  chars: [], thumbs: [], scenes: [], errors: [],
+  chars: [], thumbs: [], scenes: [], clips: [], errors: [],
+  vids: new Map(),     // 장면 번호(인트로는 0) → {file, text}
   refs: new Map(),     // 이름 → Blob (참고 사진)
   results: new Map(),  // "S002" / "TA" → {blob, url}
   failed: new Map(),   // "S037" → 이유
@@ -44,8 +46,8 @@ state.gen = {
 // [썸네일 A] 프롬프트
 // [장면 002] 프롬프트   ({이름} 을 쓰면 그 인물의 외형 고정 문구로 바뀌고 참고 사진이 함께 들어감)
 function parsePromptFile(text) {
-  const out = { chars: new Map(), thumbs: [], scenes: [], errors: [] };
-  const RE = /^\[\s*(인물사진|인물|썸네일|장면|사진|이미지)\s*([^\]]*)\]\s*(.*)$/;
+  const out = { chars: new Map(), thumbs: [], scenes: [], clips: [], errors: [] };
+  const RE = /^\[\s*(인물사진|인물|썸네일|인트로\s*영상|영상|장면|사진|이미지)\s*([^\]]*)\]\s*(.*)$/;
   let cur = null;
   const flush = () => {
     if (!cur) return;
@@ -63,6 +65,11 @@ function parsePromptFile(text) {
       }
     } else if (k === "썸네일") {
       if (body) out.thumbs.push({ id: (p || String.fromCharCode(65 + out.thumbs.length)).toUpperCase(), prompt: body });
+    } else if (/영상$/.test(k)) {
+      // [인트로 영상] 프롬프트  /  [영상 003] 프롬프트  /  [영상 003 6초] 프롬프트
+      const sec = p.match(/(\d+)\s*초/), intro = /^인트로/.test(k), n = intro ? 0 : parseInt(p, 10);
+      if (!intro && !n) out.errors.push(`[${k} ${p}] 번호를 읽지 못했습니다`);
+      else if (body) out.clips.push({ num: n, secs: Math.min(15, Math.max(3, sec ? +sec[1] : intro ? 10 : 6)), prompt: body });
     } else {
       const n = parseInt(p, 10);
       if (!n) out.errors.push(`[${k} ${p}] 번호를 읽지 못했습니다`);
@@ -88,6 +95,7 @@ function parsePromptFile(text) {
   const seen = new Set();
   for (const s of out.scenes) { if (seen.has(s.num)) out.errors.push(`장면 ${pad3(s.num)} 프롬프트가 두 번 나옵니다 (뒤의 것을 씀)`); seen.add(s.num); }
   out.scenes = [...new Map(out.scenes.map((s) => [s.num, s])).values()].sort((a, b) => a.num - b.num);
+  out.clips = [...new Map(out.clips.map((s) => [s.num, s])).values()].sort((a, b) => a.num - b.num);
   out.chars = [...out.chars.values()];
   for (const c of out.chars) if (!c.desc) out.errors.push(`인물 '${c.name}' 의 외형 고정 문구([인물] 줄)가 없습니다`);
   return out;
@@ -195,6 +203,7 @@ function setResult(id, blob, text) {
 }
 
 function genSummary() {
+  clipSummary();
   const g = state.gen, box = $("#gen-summary"); box.innerHTML = "";
   if (!g.scenes.length && !g.chars.length && !g.thumbs.length) return;
   const ids = [...g.thumbs.map((t) => "T" + t.id), ...g.scenes.map((s) => "S" + s.num)];
@@ -320,8 +329,8 @@ async function pickEpisode(names) {
   ep.names = names; await store.set("genEps", eps); g.ep = ep.id;
   if (prev === undefined || prev === ep.id) return;
   g.refs.clear();
-  const made = new Set([...g.results.values()].map((r) => r.file));
-  const left = [...state.images.values()].some((f) => !made.has(f)) || state.videos.size || (typeof abItems !== "undefined" && abItems.some((it) => it.own || it.ta?.value.trim()));
+  const made = new Set([...g.results.values(), ...g.vids.values()].map((r) => r.file));
+  const left = [...state.images.values()].some((f) => !made.has(f)) || [...state.videos.values()].some((l) => l.some((x) => !made.has(x.file))) || (typeof abItems !== "undefined" && abItems.some((it) => it.own || it.ta?.value.trim()));
   if (left && confirm("다른 편의 프롬프트입니다. 화면에 남은 지난 편 사진, 영상, 썸네일 문구를 비울까요?")) clearMedia();
 }
 function clearMedia() {
@@ -338,9 +347,10 @@ function dropStale() {
     URL.revokeObjectURL(r.url); g.results.delete(id);
   }
   for (const id of [...g.failed.keys()]) if (!jobFor(id)) g.failed.delete(id);
+  for (const [num, r] of [...g.vids]) if (clipJob(num)?.text !== r.text) { takeOutVideo(r.file); g.vids.delete(num); }
 }
 async function newEpisode() {
-  if (state.gen.running || state.building) return toast("지금 만들고 있는 것이 끝난 뒤에 시작하세요");
+  if (state.gen.running || state.gen.clipRunning || state.building) return toast("지금 만들고 있는 것이 끝난 뒤에 시작하세요");
   if (!confirm("새 편을 시작할까요? 대본, 사진, 영상, 썸네일 문구를 화면에서 비웁니다. 키와 목소리는 그대로 남고, 만든 사진은 지난 프롬프트 파일을 다시 넣으면 돌아옵니다.")) return;
   clearMedia(); $("#script").value = ""; $("#gen-prompts").value = ""; $("#drop-result").hidden = true;
   onScriptChange(); await onGenPromptsChange(); renderFailed(); $("#gen-state").textContent = ""; $("#gen-retry").hidden = true;
@@ -352,7 +362,7 @@ async function onGenPromptsChange() {
   store.set("genPrompts", text);
   const p = parsePromptFile(text);
   const g = state.gen;
-  g.chars = p.chars; g.thumbs = p.thumbs; g.scenes = p.scenes; g.errors = p.errors;
+  g.chars = p.chars; g.thumbs = p.thumbs; g.scenes = p.scenes; g.clips = p.clips; g.errors = p.errors;
   await pickEpisode(p.chars.map((c) => c.name));
   dropStale();
   for (const c of g.chars) if (!g.refs.has(c.name)) { const r = await idb.get(refKey(c.name)); if (r?.blob) g.refs.set(c.name, r.blob); }
@@ -364,6 +374,7 @@ async function onGenPromptsChange() {
     const rec = await idb.get("img:" + await sha1([g.model, j.aspect, j.text, refSig].join("|")));
     if (rec?.blob) { setResult(id, rec.blob, j.text); if (id === "TA" && !state.images.has(1)) { const r = g.results.get(id); r.file = new File([rec.blob], "001.png", { type: rec.blob.type }); state.images.set(1, r.file); g.thumb001 = "A"; } }
   }
+  await restoreVideos();
   genSummary(); renderChars(); renderThumbs();
   if (state.mode === "vrew") onScriptChange(); else renderGrid();
 }
@@ -393,6 +404,7 @@ async function initGen() {
   ta.value = await store.get("genPrompts", "");
   let deb; ta.addEventListener("input", () => { clearTimeout(deb); deb = setTimeout(onGenPromptsChange, 400); });
   $("#gen-file").onchange = async (e) => { const f = e.target.files[0]; if (f) { ta.value = await f.text(); onGenPromptsChange(); } e.target.value = ""; };
+  $("#clip-all").onclick = makeClips;
   $("#new-ep").onclick = newEpisode;
   $("#gen-all").onclick = () => genAll(false);
   $("#gen-retry").onclick = () => genAll(true);
@@ -401,11 +413,122 @@ async function initGen() {
   await onGenPromptsChange();
 }
 
+// ───────── 영상 만들기 (같은 키, Gemini Omni Flash) ─────────
+const clipCost = (c) => c.secs * GEM.video.perSec * GEM.krw;
+const clipName = (num) => (num ? `${pad3(num)}-1.mp4` : "001-intro.mp4");
+function clipJob(num) {
+  const c = state.gen.clips.find((x) => x.num === num); if (!c) return null;
+  const e = expandPrompt(c.prompt);
+  return { num, secs: c.secs, used: e.used, text: `${c.secs}s ${e.text} One single continuous shot, no scene cuts. No on-screen text, no subtitles, no watermark, no letterbox, no black bars; the footage fills the entire frame.` };
+}
+const clipSlot = (num) => num || clipScene();
+function putVideo(num, file) {
+  const k = clipSlot(num), l = (state.videos.get(k) || []).filter((x) => x.part !== 1);
+  l.push({ part: 1, file }); l.sort((a, b) => a.part - b.part); state.videos.set(k, l);
+}
+function takeOutVideo(file) {
+  for (const [k, l] of [...state.videos]) { const m = l.filter((x) => x.file !== file); if (m.length) state.videos.set(k, m); else state.videos.delete(k); }
+}
+const clipKey = async (j) => "vid:" + await sha1([GEM.video.id, j.text, j.used.filter((c) => state.gen.refs.has(c.name)).map((c) => c.name + ":" + state.gen.refs.get(c.name).size).join(",")].join("|"));
+async function restoreVideos() {
+  const g = state.gen;
+  for (const c of g.clips) {
+    if (g.vids.has(c.num)) continue;
+    const j = clipJob(c.num), rec = await idb.get(await clipKey(j)); if (!rec?.blob) continue;
+    const file = new File([rec.blob], clipName(c.num), { type: "video/mp4" });
+    g.vids.set(c.num, { file, text: j.text });
+    if (!state.videos.get(clipSlot(c.num))?.some((x) => x.part === 1)) putVideo(c.num, file);
+  }
+}
+async function omniGenerate(j) {
+  const g = state.gen, input = [], still = j.num ? state.images.get(j.num) : null; // 장면 영상은 그 장면 사진에서 움직이기 시작
+  let lead = "";
+  if (still) { input.push(await omniImage(still)); lead = "Use the attached image as the first frame and bring it to life. Keep every face, outfit and the place exactly as in the image. "; }
+  else {
+    const refs = j.used.filter((c) => g.refs.has(c.name)).slice(0, 6);
+    for (const c of refs) input.push(await omniImage(g.refs.get(c.name)));
+    if (refs.length) lead = `The attached images are face references only, one per character, in this order: ${refs.map((c) => c.desc.split("—")[0].trim().slice(0, 80)).join("; ")}. Keep each face and hairstyle identical, but never show the reference photos themselves, their clothes or their backgrounds. `;
+  }
+  input.push({ type: "text", text: lead + j.text.replace(/^\d+s /, "") });
+  const body = { model: GEM.video.id, input, store: false, response_format: { type: "video", aspect_ratio: "16:9", resolution: "720p", duration: `${j.secs}s` } };
+  const head = { "Content-Type": "application/json", "x-goog-api-key": g.key };
+  for (let a = 0; ; a++) {
+    let r;
+    // 끊긴 요청은 이미 돈이 나갔을 수 있어 저절로 다시 보내지 않음
+    try { r = await fetch(`${GEM.host}/v1beta/interactions`, { method: "POST", headers: head, body: JSON.stringify(body) }); }
+    catch { throw new GenError("인터넷 연결이 끊겼습니다. 요금이 나갔을 수 있으니 구글 사용량을 확인한 뒤 다시 누르세요", true); }
+    const txt = await r.text(); let d = null; try { d = JSON.parse(txt); } catch { /* 무시 */ }
+    if (r.ok) {
+      const v = (d?.steps || []).flatMap((s) => s.content || []).find((x) => x.type === "video") || d?.output_video;
+      if (v?.data) return new Blob([Uint8Array.from(atob(v.data), (c) => c.charCodeAt(0))], { type: "video/mp4" });
+      if (v?.uri) return omniFile(v.uri);
+      throw new GenError(`영상이 오지 않았습니다 (${d?.status || "이유 없음"}). 안전 기준에 걸렸을 수 있으니 프롬프트를 순하게 고쳐 보세요`, false);
+    }
+    const msg = d?.error?.message || txt.slice(0, 200);
+    if ((r.status === 429 || r.status === 503) && a < 2 && !/billing|free tier|limit: 0|credit/i.test(msg)) { await sleep(15000 * (a + 1)); continue; }
+    if (/API key/i.test(msg) || r.status === 401) throw new GenError("사진 키가 잘못되었거나 아직 켜지지 않았습니다. 새 키라면 1분 뒤에 다시 해 보세요.", true);
+    if (r.status === 403 || /billing|free tier|limit: 0|credit/i.test(msg)) throw new GenError("결제나 충전 금액을 확인하세요: " + msg.slice(0, 160), true);
+    throw new GenError(`영상 만들기 실패 (${r.status}): ${msg.slice(0, 160)}`, false);
+  }
+}
+async function omniImage(blob) { const b = await shrinkRef(blob); return { type: "image", mime_type: b.type || "image/jpeg", data: await blobToB64(b) }; }
+async function omniFile(uri) {
+  const id = uri.replace(/[:?].*$/, "").split("/").pop() || uri.match(/files\/([\w-]+)/)?.[1], h = { "x-goog-api-key": state.gen.key };
+  for (let i = 0; i < 60; i++) {
+    const f = await (await fetch(`${GEM.host}/v1beta/files/${id}`, { headers: h })).json();
+    if (f.state === "ACTIVE") return new Blob([await (await fetch(`${GEM.host}/v1beta/files/${id}:download?alt=media`, { headers: h })).arrayBuffer()], { type: "video/mp4" });
+    if (f.state === "FAILED") break;
+    await sleep(5000);
+  }
+  throw new GenError("구글에서 영상을 내려받지 못했습니다", false);
+}
+async function makeClip(num, again) {
+  const g = state.gen, j = clipJob(num); if (!j) return;
+  if (!g.key) return toast("설정에서 사진 키를 먼저 저장하세요");
+  if (g.clipRunning) return toast("지금 만드는 영상이 끝난 뒤에 누르세요");
+  const c = g.clips.find((x) => x.num === num);
+  if (again && !confirm(`${num ? "장면 " + pad3(num) : "인트로"} 영상을 다시 만들까요? 약 ${(Math.round(clipCost(c) / 10) * 10).toLocaleString()}원이 듭니다.`)) return;
+  return runClips([num]);
+}
+async function makeClips() {
+  const g = state.gen; if (!g.key) return toast("설정에서 사진 키를 먼저 저장하세요");
+  if (g.clipRunning) return;
+  const left = g.clips.filter((c) => !g.vids.has(c.num)); if (!left.length) return toast("영상을 이미 다 만들었습니다");
+  const noRef = [...new Set(left.filter((c) => !(c.num && state.images.has(c.num))).flatMap((c) => clipJob(c.num).used))].filter((c) => !g.refs.has(c.name)).map((c) => c.name);
+  if (noRef.length && !confirm(`기준 얼굴이 없는 인물: ${noRef.join(", ")}\n이대로 만들면 사진과 얼굴이 다르게 나옵니다. 그래도 만들까요?`)) return;
+  return runClips(left.map((c) => c.num));
+}
+async function runClips(nums) {
+  const g = state.gen; g.clipRunning = true; g.clipErr = ""; const t0 = Date.now(); let done = 0;
+  const tick = () => { g.clipNote = `영상 만드는 중 ${done}/${nums.length}, ${Math.round((Date.now() - t0) / 1000)}초 지남. 이 창을 닫지 마세요`; clipSummary(); };
+  tick(); const iv = setInterval(tick, 1000);
+  try {
+    for (const num of nums) {
+      const j = clipJob(num); if (!j) continue;
+      try {
+        const key = await clipKey(j), blob = await omniGenerate(j); await idb.put(key, { blob });
+        if (clipJob(num)?.text === j.text) { const old = g.vids.get(num); if (old) takeOutVideo(old.file); const file = new File([blob], clipName(num), { type: "video/mp4" }); g.vids.set(num, { file, text: j.text }); putVideo(num, file); renderGrid(); }
+        done++;
+      } catch (e) { g.clipErr = `${num ? "장면 " + pad3(num) : "인트로"}: ${e.message}`; if (e.fatal || !(e instanceof GenError)) break; }
+    }
+  } finally { clearInterval(iv); g.clipRunning = false; g.clipNote = ""; clipSummary(); renderGrid(); }
+  if (g.clipErr) toast(g.clipErr, 8000); else toast(`영상 ${done}개를 만들어 제자리에 넣었습니다`);
+}
+function clipSummary() {
+  const g = state.gen, box = $("#clip-summary"); if (!box) return;
+  $("#clip-bar").hidden = !g.clips.length; box.innerHTML = ""; if (!g.clips.length) return;
+  const left = g.clips.filter((c) => !g.vids.has(c.num)), won = Math.round(left.reduce((a, c) => a + clipCost(c), 0) / 10) * 10;
+  box.append(el("b", {}, g.clipRunning ? g.clipNote : left.length ? `남은 영상 ${left.length}개, 약 ${won.toLocaleString()}원` : `영상 ${g.clips.length}개를 모두 만들었습니다`),
+    el("span", {}, g.clips.map((c) => `${c.num ? "장면 " + pad3(c.num) : "인트로"} ${c.secs}초`).join(", ") + ". 다 되면 제자리에 저절로 들어갑니다."));
+  if (g.clipErr) box.append(el("span", { class: "msg-warn" }, g.clipErr));
+  $("#clip-all").disabled = !!g.clipRunning; $("#clip-all").hidden = !left.length && !g.clipRunning;
+}
+
 // 만든 사진 전부 폴더에 저장 (번호 이름으로)
 async function saveAllImages() {
   const g = state.gen;
   const items = [...g.results.entries()];
-  if (!items.length) return toast("아직 만든 사진이 없습니다");
+  if (!items.length && !g.vids.size) return toast("아직 만든 사진이 없습니다");
   if (window.showDirectoryPicker) {
     try {
       const dir = await showDirectoryPicker({ mode: "readwrite" });
@@ -413,6 +536,7 @@ async function saveAllImages() {
         const name = id.startsWith("T") ? `썸네일_${id.slice(1)}.png` : `${pad3(+id.slice(1))}.png`;
         const fh = await dir.getFileHandle(name, { create: true }); const w = await fh.createWritable(); await w.write(r.blob); await w.close();
       }
+      for (const [num, r] of g.vids) { const fh = await dir.getFileHandle(r.file.name, { create: true }); const w = await fh.createWritable(); await w.write(r.file); await w.close(); }
       if (state.images.has(1) && !g.results.has("S1")) { const fh = await dir.getFileHandle("001.png", { create: true }); const w = await fh.createWritable(); await w.write(state.images.get(1)); await w.close(); }
       toast(`사진 ${items.length}장을 저장했습니다`);
       return;

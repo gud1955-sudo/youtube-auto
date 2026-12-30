@@ -875,6 +875,7 @@ function introTile() {
   const pick = el("input", { type: "file", accept: "video/*", hidden: true, onchange: (e) => take(e.target.files[0]) });
   const tile = el("div", { class: "tile intro" + (f ? "" : " miss") }, ph, pick,
     el("div", { class: "tacts" }, el("button", { class: "tbtn", type: "button", onclick: () => pick.click() }, f ? "바꾸기" : "넣기"),
+      state.gen?.clips?.some((c) => !c.num) ? el("button", { class: "tbtn", type: "button", onclick: () => makeClip(0, state.gen.vids.has(0)) }, state.gen.vids.has(0) ? "다시" : "만들기") : null,
       f ? el("button", { class: "tbtn", type: "button", onclick: () => setSceneVideo(num, null) }, "빼기") : null),
     el("div", { class: "cap" }, el("b", {}, "인트로"), vids.length > 1 ? `영상 ${vids.length}개` : "영상", el("span", {}, f ? f.name : "맨 처음에 나옵니다")));
   tile.addEventListener("dragover", (e) => { e.preventDefault(); e.stopPropagation(); tile.classList.add("over"); });

@@ -296,8 +296,9 @@ a.btn { text-decoration: none; display: inline-block; }
 .cand { padding: 0; border: 2px solid var(--line); border-radius: 8px; overflow: hidden; cursor: pointer; background: none; width: 54px; }
 .cand:hover { border-color: var(--accent); } .cand img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
 .gen-bar { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; background: #fff; border-radius: 10px; padding: 14px 16px; }
-#gen-summary { display: grid; gap: 2px; flex: 1 1 300px; } #gen-summary b { font-size: 17px; } #gen-summary span { font-size: 13.5px; color: var(--muted); }
-#gen-summary .msg-warn { color: var(--warn); }
+#gen-summary, #clip-summary { display: grid; gap: 2px; flex: 1 1 300px; } :is(#gen-summary, #clip-summary) b { font-size: 17px; } :is(#gen-summary, #clip-summary) span { font-size: 13.5px; color: var(--muted); }
+:is(#gen-summary, #clip-summary) .msg-warn { color: var(--warn); }
+#clip-bar { margin-top: 10px; }
 #gen-failed { margin-top: 8px; font-size: 14px; }
 .grid { grid-template-columns: repeat(auto-fill, minmax(164px, 1fr)); gap: 14px 12px; }
 .tile { border: 0; background: none; border-radius: 8px; }
@@ -343,3 +344,6 @@ a.btn { text-decoration: none; display: inline-block; }
 .lead, .hint, .steps b { word-break: keep-all; }
 @media (max-width: 860px) { .steps { grid-template-columns: repeat(5, minmax(0, 1fr)); } .steps b { white-space: nowrap; letter-spacing: -.03em; } }
 @media (max-width: 420px) { .steps b { font-size: 12.5px; } }
+.key-need { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap; background: #fbeeea; border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }
+.key-need[hidden] { display: none; }
+select, input, textarea { max-width: 100%; } .field { min-width: 0; } .field select { min-width: 0; width: auto; }

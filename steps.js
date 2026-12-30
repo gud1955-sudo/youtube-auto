@@ -8,11 +8,12 @@ function goStep(k) {
   window.scrollTo(0, 0);
   refreshSteps();
 }
+$("#go-key").addEventListener("click", () => setTimeout(() => { $("#gem-key").scrollIntoView({ block: "center" }); $("#gem-key").focus(); }, 150));
 window.addEventListener("hashchange", () => goStep(location.hash.slice(1)));
 
 // ───────── 한 칸에 모두 놓기: 이름과 내용을 보고 제자리로 ─────────
 const isPic = (f) => f.type.startsWith("image/") || /\.(png|jpe?g|webp)$/i.test(f.name);
-const RE_PROMPT = /^\[\s*(인물사진|인물|썸네일)[^\]]*\]|^\[\s*(장면|사진|이미지)\s*\d+\s*\][ \t]*\S/m;
+const RE_PROMPT = /^\[\s*(인물사진|인물|썸네일|인트로\s*영상|영상)[^\]]*\]|^\[\s*(장면|사진|이미지)\s*\d+\s*\][ \t]*\S/m;
 async function dropAll(fileList) {
   const notes = [], rest = [], scripts = [];
   let files;
@@ -20,7 +21,7 @@ async function dropAll(fileList) {
   // 글 파일을 먼저 읽어야 인물 이름을 알 수 있음
   for (const f of files.filter((x) => /\.(txt|md)$/i.test(x.name))) {
     const t = (await f.text()).replace(/^\ufeff/, "").trim();
-    if (RE_PROMPT.test(t)) { $("#gen-prompts").value = t; await onGenPromptsChange(); notes.push(`${f.name}: 사진 프롬프트 (장면 ${state.gen.scenes.length}장)`); }
+    if (RE_PROMPT.test(t)) { $("#gen-prompts").value = t; await onGenPromptsChange(); notes.push(`${f.name}: 사진 프롬프트 (장면 ${state.gen.scenes.length}장${state.gen.clips.length ? `, 영상 ${state.gen.clips.length}개` : ""})`); }
     else scripts.push({ f, t });
   }
   if (scripts.length) {
@@ -83,10 +84,10 @@ function refreshSteps() {
   for (const [k, name, why] of rows) box.append(el("a", { href: "#" + (s[k].go || k), class: s[k].ok ? "ok" : "" }, el("b", {}, name), el("span", {}, s[k].t), el("small", {}, s[k].ok ? "준비됨" : why)));
   // 사진 자동 생성 안내
   $("#ref-name").textContent = `기준_${state.gen.chars[0]?.name || "인물이름"}.png`;
-  const g = state.gen, has = g.scenes.length || g.chars.length || g.thumbs.length, tip = $("#gen-need");
+  const g = state.gen, has = g.scenes.length || g.chars.length || g.thumbs.length || g.clips.length, tip = $("#gen-need");
   $("#gen-body").hidden = !has; tip.innerHTML = "";
+  $("#gen-key-need").hidden = !!g.key;
   if (!has) tip.append("사진 프롬프트 파일을 위 칸에 놓으면 인물 얼굴과 장면 사진을 여기서 만들 수 있습니다.");
-  else if (!g.key) tip.append("사진 키가 없어 아직 만들 수 없습니다. ", el("a", { href: "#setup" }, "설정에서 넣기"));
   else if (g.chars.some((c) => !g.refs.has(c.name))) tip.append("먼저 인물마다 기준 얼굴을 하나씩 정하세요. 그래야 장면마다 같은 사람으로 나옵니다.");
   tip.hidden = !tip.childNodes.length;
 }

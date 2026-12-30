@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Jua&family=Do+Hyeon&family=Black+Han+Sans&family=Bagel+Fat+One&family=Gasoek+One&family=Noto+Sans+KR:wght@700;900&family=Gothic+A1:wght@800&family=Nanum+Gothic:wght@800&family=Sunflower:wght@700&family=Gowun+Dodum&family=Dongle:wght@700&family=Gugi&family=Yeon+Sung&family=Noto+Serif+KR:wght@900&family=Nanum+Myeongjo:wght@800&family=Hahmlet:wght@800&family=Song+Myung&family=Dokdo&family=East+Sea+Dokdo&family=Gaegu:wght@700&family=Nanum+Pen+Script&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="lib/fonts/fonts.css?v=1">
-<link rel="stylesheet" href="app.css?v=44">
+<link rel="stylesheet" href="app.css?v=45">
 </head>
 <body data-step="script">
 <aside class="rail">
@@ -119,6 +119,7 @@
 
     <div class="block" id="sec-gen">
       <div class="block-head"><h3>자동으로 만들기</h3><span class="state" id="gen-state"></span></div>
+      <div class="key-need" id="gen-key-need" hidden><span>사진과 영상을 자동으로 만들려면 구글 키가 필요합니다.</span><a class="btn accent" href="#setup" id="go-key">키 넣기</a></div>
       <p class="hint" id="gen-need"></p>
       <div id="gen-body" hidden>
         <div id="gen-chars" class="faces"></div>
@@ -131,11 +132,15 @@
           </div>
         </div>
         <div id="gen-failed" class="msgs"></div>
+        <div class="gen-bar" id="clip-bar" hidden>
+          <div id="clip-summary"></div>
+          <button id="clip-all" class="btn accent">영상 만들기</button>
+        </div>
       </div>
       <div id="gen-thumbs" hidden></div>
       <details class="fold"><summary>사진 프롬프트 보기 · 고치기</summary>
         <label class="btn ghost">프롬프트 파일 열기<input type="file" id="gen-file" accept=".txt,.md,text/plain" hidden></label>
-        <textarea id="gen-prompts" class="short" spellcheck="false" placeholder="[인물] / [인물사진] / [썸네일 A] / [장면 002] 로 시작하는 글을 붙여넣으세요"></textarea>
+        <textarea id="gen-prompts" class="short" spellcheck="false" placeholder="[인물] / [인물사진] / [썸네일 A] / [장면 002] / [인트로 영상] / [영상 003] 으로 시작하는 글을 붙여넣으세요"></textarea>
       </details>
     </div>
 
@@ -352,7 +357,7 @@
       </details>
     </div>
     <div class="block">
-      <div class="block-head"><h3>사진 키</h3><span class="state" id="gem-key-state"></span></div>
+      <div class="block-head"><h3>사진 · 영상 키</h3><span class="state" id="gem-key-state"></span></div>
       <div class="row">
         <input type="password" id="gem-key" placeholder="구글 AI 스튜디오 API 키" autocomplete="off">
         <button id="gem-key-save" class="btn">저장</button>
@@ -404,11 +409,11 @@
 <audio id="player" hidden></audio>
 <script src="lib/mp4-muxer.js?v=2"></script>
 <script src="lib/jszip.min.js?v=2"></script>
-<script src="app.js?v=67"></script>
-<script src="gen.js?v=3"></script>
+<script src="app.js?v=68"></script>
+<script src="gen.js?v=4"></script>
 <script src="match.js?v=3"></script>
 <script src="tts.js?v=13"></script>
 <script src="ab.js?v=4"></script>
-<script src="steps.js?v=1"></script>
+<script src="steps.js?v=2"></script>
 </body>
 </html>
