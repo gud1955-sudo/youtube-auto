@@ -68,7 +68,8 @@ async function abDraw(it) {
     if (lines[1]) { abShade(ctx, 0, 520, 0, 610); abLine(ctx, it, lines[1], 1, n, { cy: 640, maxW: 1210, maxPx: 130 }); }
   }
   it.st.textContent = !f ? "사진이 없습니다" : !n ? "문구를 넣어 주세요" : "";
-  it.label.textContent = it.own ? "✓ " + it.own.name : f ? "001 사진을 쓰는 중 · 다른 사진 넣기" : "사진 넣기";
+  it.label.textContent = it.own ? "✓ " + it.own.name : f ? "또는 클릭 · 지금은 001 사진을 쓰는 중" : "또는 클릭해서 고르기";
+  it.label.parentElement?.classList.toggle("has", !!it.own); it.del.hidden = !it.own;
   const ready = abItems.filter((x) => abPhoto(x) && x.ta?.value.trim()).length;
   $("#ab-state").textContent = ready ? `${ready}/3 준비됨` : ""; $("#ab-state").className = "state" + (ready === 3 ? " ok" : "");
 }
@@ -79,6 +80,15 @@ async function abSave(it, i) {
   const b = await new Promise((res) => it.cv.toBlob(res, "image/jpeg", 0.92)); // 유튜브 썸네일 한도(2MB)를 넘지 않게 JPG
   download(`썸네일_${i + 1}_${it.name}_${new Date().toISOString().slice(0, 10).replace(/-/g, "")}.jpg`, b);
 }
+// 놓은 칸부터 차례로 채움 (세 장을 한꺼번에 놓으면 1·2·3번에 하나씩)
+function abTake(i, files) {
+  const imgs = files.filter((f) => f.type.startsWith("image/") || /\.(png|jpe?g|webp)$/i.test(f.name));
+  if (!imgs.length) return toast("사진 파일을 넣어 주세요");
+  if (imgs.length > 1) imgs.sort((a, b) => a.name.localeCompare(b.name, "ko", { numeric: true }));
+  const from = imgs.length >= 3 ? 0 : i;
+  imgs.slice(0, 3).forEach((f, k) => { const it = abItems[(from + k) % 3]; it.own = f; it.dx = it.pan[0]; it.dy = it.pan[1]; abDraw(it); });
+  if (imgs.length > 1) toast(`사진 ${Math.min(3, imgs.length)}장을 이름 순서대로 나눠 넣었습니다${imgs.length > 3 ? " (앞의 세 장만)" : ""}`, 4500);
+}
 function initAB() {
   const box = $("#ab-list"); if (!box) return;
   abItems.forEach((it, i) => {
@@ -86,9 +96,10 @@ function initAB() {
     it.ta = el("textarea", { rows: String(it.rows), placeholder: it.ph, "aria-label": it.name + " 문구" });
     it.ta.addEventListener("input", () => abDraw(it));
     it.label = el("span", {}, ""); it.st = el("small", { class: "ab-miss" }, "");
-    const take = (f) => { if (!f) return; if (!(f.type.startsWith("image/") || /\.(png|jpe?g|webp)$/i.test(f.name))) return toast("사진 파일을 넣어 주세요"); it.own = f; it.dx = it.pan[0]; it.dy = it.pan[1]; abDraw(it); };
-    const inp = el("input", { type: "file", accept: "image/*", hidden: true });
-    inp.addEventListener("change", () => { take(inp.files[0]); inp.value = ""; });
+    const inp = el("input", { type: "file", accept: "image/*", multiple: true, hidden: true });
+    inp.addEventListener("change", () => { abTake(i, [...inp.files]); inp.value = ""; });
+    it.del = el("button", { type: "button", class: "ab-reset", hidden: true }, "이 사진 빼기 (001 사진으로)");
+    it.del.addEventListener("click", () => { it.own = null; abDraw(it); });
     const color = (c, label) => {
       const b = el("button", { type: "button", class: "ab-c", title: label, "aria-label": label }); b.style.background = AB_COLORS[c];
       b.addEventListener("pointerdown", (e) => e.preventDefault()); // 글자 고른 상태가 풀리지 않게
@@ -108,14 +119,14 @@ function initAB() {
       el("small", {}, it.tip), it.ta,
       el("div", { class: "row ab-tools" }, el("span", {}, "고른 글자 색"), color("w", "흰색"), color("y", "노랑"), color("r", "빨강"), reset),
       el("label", { class: "ab-zoom" }, "사진 크기", zoom),
-      el("label", { class: "btn ghost ab-pick" }, it.label, inp), one);
+      el("label", { class: "drop small ab-pick" }, inp, el("strong", {}, "사진을 여기로 끌어다 놓으세요"), it.label), it.del, one);
     let grab = null;
     it.cv.addEventListener("pointerdown", (e) => { grab = { x: e.clientX, y: e.clientY, dx: it.dx, dy: it.dy }; it.cv.setPointerCapture(e.pointerId); });
     it.cv.addEventListener("pointermove", (e) => { if (!grab) return; const k = 1280 / it.cv.getBoundingClientRect().width; it.dx = grab.dx + (e.clientX - grab.x) * k; it.dy = grab.dy + (e.clientY - grab.y) * k; abDraw(it); });
     for (const ev of ["pointerup", "pointercancel"]) it.cv.addEventListener(ev, () => (grab = null));
     card.addEventListener("dragover", (e) => { e.preventDefault(); e.stopPropagation(); card.classList.add("over"); });
-    card.addEventListener("dragleave", () => card.classList.remove("over"));
-    card.addEventListener("drop", (e) => { e.preventDefault(); e.stopPropagation(); card.classList.remove("over"); take(e.dataTransfer.files[0]); });
+    card.addEventListener("dragleave", (e) => { if (!card.contains(e.relatedTarget)) card.classList.remove("over"); });
+    card.addEventListener("drop", (e) => { e.preventDefault(); e.stopPropagation(); card.classList.remove("over"); abTake(i, [...e.dataTransfer.files]); });
     box.append(card);
   });
   $("#ab-save").onclick = async () => {

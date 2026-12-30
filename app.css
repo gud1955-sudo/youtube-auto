@@ -272,7 +272,10 @@ textarea.pm-text { min-height: 120px; height: 140px; font-size: 13px; }
 .ab-reset { font: inherit; font-size: 13px; border: 0; background: none; text-decoration: underline; cursor: pointer; color: var(--muted); }
 .ab-zoom { display: flex; gap: 8px; align-items: center; font-size: 14px; }
 .ab-zoom input { flex: 1; min-width: 0; }
-.ab-pick { text-align: center; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ab-pick { margin: 0; font-size: 14px; min-width: 0; }
+.ab-pick span { display: block; overflow-wrap: anywhere; }
+.ab-pick.has { border-style: solid; border-color: #2e8b57; background: #eef7f1; }
+.ab-card.over .ab-pick { border-color: var(--accent); background: #fbeeea; }
 .fold { margin-top: 14px; }
 .fold > summary { cursor: pointer; padding: 8px 0; font-weight: 600; color: var(--muted); }
 .fold[open] > summary { margin-bottom: 8px; }

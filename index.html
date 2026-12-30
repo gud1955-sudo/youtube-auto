@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Jua&family=Do+Hyeon&family=Black+Han+Sans&family=Bagel+Fat+One&family=Gasoek+One&family=Noto+Sans+KR:wght@700;900&family=Gothic+A1:wght@800&family=Nanum+Gothic:wght@800&family=Sunflower:wght@700&family=Gowun+Dodum&family=Dongle:wght@700&family=Gugi&family=Yeon+Sung&family=Noto+Serif+KR:wght@900&family=Nanum+Myeongjo:wght@800&family=Hahmlet:wght@800&family=Song+Myung&family=Dokdo&family=East+Sea+Dokdo&family=Gaegu:wght@700&family=Nanum+Pen+Script&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="lib/fonts/fonts.css?v=1">
-<link rel="stylesheet" href="app.css?v=42">
+<link rel="stylesheet" href="app.css?v=43">
 </head>
 <body>
 <header class="top">
@@ -226,7 +226,7 @@
   <!-- 썸네일 만들기 -->
   <section class="card" id="sec-thumb">
     <div class="card-head"><span class="num">5</span><h2>썸네일 세 장 <small>(유튜브 A/B 테스트용)</small></h2><span class="state" id="ab-state"></span></div>
-    <p class="hint">숫자는 노랑, 마지막 줄은 빨강으로 저절로 칠해집니다. 사진은 끌어서 옮깁니다. 가장 자신 있는 것을 유튜브에 첫 번째로 넣으세요.</p>
+    <p class="hint">숫자는 노랑, 마지막 줄은 빨강으로 저절로 칠해집니다. 미리보기 속 사진은 끌어서 자리를 옮깁니다. 사진 세 장을 한꺼번에 놓으면 하나씩 나눠 들어갑니다. 가장 자신 있는 것을 유튜브에 첫 번째로 넣으세요.</p>
     <div id="ab-list" class="ab-list"></div>
     <button class="btn big" id="ab-save" type="button">썸네일 세 장 저장</button>
     <details class="more fold"><summary>한 장만 자유롭게 꾸미기 (예전 방식)</summary>
@@ -382,7 +382,7 @@
 <script src="gen.js?v=1"></script>
 <script src="match.js?v=3"></script>
 <script src="tts.js?v=12"></script>
-<script src="ab.js?v=1"></script>
+<script src="ab.js?v=2"></script>
 <script>
 // 구글 키가 없을 때만 키 칸을 펼쳐 둠
 setTimeout(() => { if (!state.g?.key) document.querySelector("#voice-more").open = true; }, 900);
