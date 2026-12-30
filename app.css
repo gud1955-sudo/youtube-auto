@@ -257,3 +257,24 @@ textarea.pm-text { min-height: 120px; height: 140px; font-size: 13px; }
 .f-item.on { border-color: var(--accent); }
 .f-item img, .f-noimg { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; background: #eee; display: grid; place-items: center; }
 .f-meta { min-width: 0; } .f-meta b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; } .f-meta small { color: var(--muted); font-size: 12px; }
+
+/* 썸네일 세 장 · 접어 둔 기능 */
+.ab-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 12px 0 16px; }
+.ab-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ab-card.over { outline: 3px solid var(--accent); outline-offset: 4px; }
+.ab-card canvas { width: 100%; aspect-ratio: 16/9; border-radius: 6px; background: #222; cursor: grab; touch-action: pan-y; }
+.ab-card small { color: var(--muted); min-height: 2.6em; }
+.ab-h { display: flex; justify-content: space-between; align-items: baseline; }
+.ab-h .ab-miss { color: var(--err); min-height: 0; }
+.ab-card textarea { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; resize: vertical; min-height: 0; height: 122px; width: 100%; box-sizing: border-box; }
+.ab-tools { font-size: 14px; }
+.ab-c { width: 30px; height: 30px; border-radius: 50%; border: 1px solid #8a8378; cursor: pointer; }
+.ab-reset { font: inherit; font-size: 13px; border: 0; background: none; text-decoration: underline; cursor: pointer; color: var(--muted); }
+.ab-zoom { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+.ab-zoom input { flex: 1; min-width: 0; }
+.ab-pick { text-align: center; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fold { margin-top: 14px; }
+.fold > summary { cursor: pointer; padding: 8px 0; font-weight: 600; color: var(--muted); }
+.fold[open] > summary { margin-bottom: 8px; }
+.talkover { display: block; margin: 10px 0 4px; }
+@media (max-width: 860px) { .ab-list { grid-template-columns: 1fr; } .ab-card small { min-height: 0; } }

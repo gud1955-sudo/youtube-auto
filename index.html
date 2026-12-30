@@ -7,11 +7,11 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Jua&family=Do+Hyeon&family=Black+Han+Sans&family=Bagel+Fat+One&family=Gasoek+One&family=Noto+Sans+KR:wght@700;900&family=Gothic+A1:wght@800&family=Nanum+Gothic:wght@800&family=Sunflower:wght@700&family=Gowun+Dodum&family=Dongle:wght@700&family=Gugi&family=Yeon+Sung&family=Noto+Serif+KR:wght@900&family=Nanum+Myeongjo:wght@800&family=Hahmlet:wght@800&family=Song+Myung&family=Dokdo&family=East+Sea+Dokdo&family=Gaegu:wght@700&family=Nanum+Pen+Script&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="lib/fonts/fonts.css?v=1">
-<link rel="stylesheet" href="app.css?v=41">
+<link rel="stylesheet" href="app.css?v=42">
 </head>
 <body>
 <header class="top">
-  <div class="brand"><span class="logo">인</span><div><h1>인생이야기 영상 제작기</h1><p>대본 넣기 → 목소리 고르기 → Flow 사진 넣기 → 영상 만들기</p></div><div class="topright"><span id="ext-state" class="ext"></span><span id="version" class="ver"></span></div></div>
+  <div class="brand"><span class="logo">인</span><div><h1>인생이야기 영상 제작기</h1><p>목소리 → 대본 → 사진·영상 → 썸네일 세 장 → 영상 만들기</p></div><div class="topright"><span id="ext-state" class="ext"></span><span id="version" class="ver"></span></div></div>
 </header>
 
 <main>
@@ -25,26 +25,12 @@
   <!-- 구글 음성 -->
   <section class="card" id="sec-gkey" data-mode="google">
     <div class="card-head"><span class="num">1</span><h2>목소리 설정</h2><span class="state" id="g-key-state"></span></div>
-    <div class="engine-pick">
-      <label><input type="radio" name="engine" value="google" checked> <b>구글 음성</b> <small>매달 100만 자 무료</small></label>
-      <label><input type="radio" name="engine" value="fish"> <b>Fish Audio</b> <small>목소리 수천 개 · 무료 모델 있음</small></label>
-    </div>
     <div data-engine="google">
-    <div class="row">
-      <input type="password" id="g-key" placeholder="구글 클라우드 API 키 붙여넣기 (사용 안내 참고)" autocomplete="off">
-      <button id="g-key-save" class="btn">저장</button>
-    </div>
-    <div class="row" style="margin-top:12px">
-      <select id="g-f-gender" class="f" title="성별"><option value="">성별 전체</option><option value="FEMALE">여성</option><option value="MALE">남성</option></select>
-      <select id="g-f-age" class="f" title="느낌상 나이대 (추정)"><option value="">나이대 전체</option><option value="청년">청년 (20~30대 느낌)</option><option value="중년">중년 (40~50대 느낌)</option><option value="장년">장년 (60대 이상 느낌)</option></select>
-      <select id="g-f-style" class="f" title="목소리 스타일"><option value="">스타일 전체</option><option value="warm">따뜻·부드러운</option><option value="calm">차분·또렷한</option><option value="bright">밝고 활기찬</option></select>
-    </div>
     <div class="row" style="margin-top:8px">
       <select id="g-voice" class="gvoice"></select>
       <span class="state" id="g-voice-state"></span>
     </div>
     <div class="row picks" id="g-picks"></div>
-    <div class="row tools" style="margin-top:8px"><button class="btn ghost" id="g-voices-load">목소리 목록 다시 불러오기</button><span class="hint" id="g-voices-info"></span></div>
     </div>
     <div data-engine="fish" hidden>
       <div class="row">
@@ -87,6 +73,22 @@
       </select>
     </div>
     <div class="g-usage" id="g-usage"></div>
+    <details class="more fold" id="voice-more"><summary>구글 키 · 목소리 찾기 · 다른 음성 쓰기</summary>
+    <div class="engine-pick">
+      <label><input type="radio" name="engine" value="google" checked> <b>구글 음성</b> <small>매달 100만 자 무료</small></label>
+      <label><input type="radio" name="engine" value="fish"> <b>Fish Audio</b> <small>목소리 수천 개 · 무료 모델 있음</small></label>
+    </div>
+    <div class="row">
+      <input type="password" id="g-key" placeholder="구글 클라우드 API 키 붙여넣기 (사용 안내 참고)" autocomplete="off">
+      <button id="g-key-save" class="btn">저장</button>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <select id="g-f-gender" class="f" title="성별"><option value="">성별 전체</option><option value="FEMALE">여성</option><option value="MALE">남성</option></select>
+      <select id="g-f-age" class="f" title="느낌상 나이대 (추정)"><option value="">나이대 전체</option><option value="청년">청년 (20~30대 느낌)</option><option value="중년">중년 (40~50대 느낌)</option><option value="장년">장년 (60대 이상 느낌)</option></select>
+      <select id="g-f-style" class="f" title="목소리 스타일"><option value="">스타일 전체</option><option value="warm">따뜻·부드러운</option><option value="calm">차분·또렷한</option><option value="bright">밝고 활기찬</option></select>
+    </div>
+    <div class="row tools" style="margin-top:8px"><button class="btn ghost" id="g-voices-load">목소리 목록 다시 불러오기</button><span class="hint" id="g-voices-info"></span></div>
+    </details>
     <p class="hint">키는 이 브라우저에만 저장됩니다. ▶ 듣기는 지금 고른 목소리·속도로 짧은 문장을 읽어 줍니다.</p>
   </section>
 
@@ -180,13 +182,14 @@
         <button class="btn ghost clip-del" hidden>빼기</button>
       </div>
     </div>
-    <h3 class="subhead">장면 사진</h3>
+    <label class="talkover"><input type="checkbox" id="opt-talkover"> 인트로 영상이 나오는 동안 바로 낭독 시작 <small>(끄면 영상이 끝난 뒤 낭독이 시작됩니다)</small></label>
+    <h3 class="subhead">장면 사진 · 영상 <small>(첫 1분을 움직이게 하려면 002-1.mp4, 003-1.mp4처럼 장면 번호로 이름을 붙여 같이 넣으세요)</small></h3>
     <label id="drop" class="drop">
       <input type="file" id="img-input" accept="image/*,video/*,.zip" multiple hidden>
-      <strong>사진(또는 압축 파일 zip)을 여기로 한꺼번에 끌어다 놓으세요</strong>
+      <strong>사진·영상(또는 압축 파일 zip)을 여기로 한꺼번에 끌어다 놓으세요</strong>
       <span>또는 클릭해서 선택 · 사진 이름이 001, 002…면 그 번호대로 들어갑니다</span>
     </label>
-    <div class="row tools"><button class="btn ghost" id="img-clear">사진 모두 빼기</button></div>
+    <div class="row tools"><button class="btn ghost" id="img-clear">사진·영상 모두 빼기</button></div>
     <details class="pm-box" id="pm-box">
       <summary><b>사진 번호가 엉망일 때 — 프롬프트로 자리 맞추기</b> <small>(Flow가 붙인 파일 이름을 프롬프트와 비교해서 맞는 장면에 넣음)</small></summary>
       <p class="hint" style="margin:8px 0">Flow에 붙여넣었던 프롬프트를 그대로 아래에 붙여넣고 버튼을 누르세요. Flow가 파일 이름을 프롬프트 요약(예: Man_with_umbrella_at_bus_stop.png)으로 붙이면, 그 단어들을 프롬프트와 비교해 맞는 장면에 한 장씩 넣습니다. 썸네일(001) 칸의 사진은 그대로 둡니다.</p>
@@ -222,7 +225,12 @@
 
   <!-- 썸네일 만들기 -->
   <section class="card" id="sec-thumb">
-    <div class="card-head"><span class="num">5</span><h2>썸네일 만들기</h2><span class="state" id="tm-state"></span></div>
+    <div class="card-head"><span class="num">5</span><h2>썸네일 세 장 <small>(유튜브 A/B 테스트용)</small></h2><span class="state" id="ab-state"></span></div>
+    <p class="hint">숫자는 노랑, 마지막 줄은 빨강으로 저절로 칠해집니다. 사진은 끌어서 옮깁니다. 가장 자신 있는 것을 유튜브에 첫 번째로 넣으세요.</p>
+    <div id="ab-list" class="ab-list"></div>
+    <button class="btn big" id="ab-save" type="button">썸네일 세 장 저장</button>
+    <details class="more fold"><summary>한 장만 자유롭게 꾸미기 (예전 방식)</summary>
+    <span class="state" id="tm-state"></span>
     <div class="tm-wrap">
       <div class="tm-ctl">
         <label class="drop small" id="tm-drop">
@@ -254,7 +262,7 @@
           <summary>글꼴 · 사진 위치 · 글자 늘리기</summary>
           <div class="tm-row"><label>글꼴 <select id="tm-font"></select></label><input type="hidden" id="tm-size" value="1"></div>
           <div class="tm-row">
-            <label>글자 세로로 늘리기 <select id="tm-stretch"><option value="fill" selected>제목 높이를 꽉 채우게 (최대)</option><option value="3">3배</option><option value="2.5">2.5배</option><option value="2">2배</option><option value="1.5">1.5배</option><option value="1">안 늘림</option></select></label>
+            <label>글자 세로로 늘리기 <select id="tm-stretch"><option value="fill">제목 높이를 꽉 채우게 (최대)</option><option value="3">3배</option><option value="2.5">2.5배</option><option value="2">2배</option><option value="1.5">1.5배</option><option value="1" selected>안 늘림</option></select></label>
             <label>제목 높이 <select id="tm-area"><option value="0.38">화면 아래 ⅓</option><option value="0.45">화면 아래 45%</option><option value="0.52" selected>화면 아래 절반</option><option value="0.6">화면 아래 60%</option></select></label>
           </div>
           <div class="tm-row"><label><input type="checkbox" id="tm-shade"> 아래쪽 살짝 어둡게</label></div>
@@ -271,6 +279,7 @@
         <figcaption>글자를 누르면 선택 — 끌면 이동 · □ 크기 · ○ 회전 · <b>두 번 클릭하면 글자 골라 색 바꾸기</b> · 사진: 휠로 확대, 빈 곳 끌어서 이동 (점선·손잡이는 저장 안 됨)</figcaption>
       </figure>
     </div>
+    </details>
   </section>
 
   <!-- 5. 만들기 -->
@@ -297,6 +306,7 @@
           <select id="opt-font"></select>
           <small>바꾸면 오른쪽 미리보기에 바로 보입니다</small>
         </div>
+        <details class="more fold"><summary>화면 효과 · 인트로 소리 · 사진 움직임</summary>
         <div class="ctl">
           <div class="ctl-h">화면 효과</div>
           <select id="opt-fx">
@@ -335,6 +345,7 @@
             <option value="1.28">강하게 (최대 1.28배)</option>
           </select>
         </div>
+        </details>
       </div>
       <figure class="look">
         <canvas id="look" width="1920" height="1080"></canvas>
@@ -367,9 +378,14 @@
 <audio id="player" hidden></audio>
 <script src="lib/mp4-muxer.js?v=2"></script>
 <script src="lib/jszip.min.js?v=2"></script>
-<script src="app.js?v=65"></script>
+<script src="app.js?v=66"></script>
 <script src="gen.js?v=1"></script>
 <script src="match.js?v=3"></script>
 <script src="tts.js?v=12"></script>
+<script src="ab.js?v=1"></script>
+<script>
+// 구글 키가 없을 때만 키 칸을 펼쳐 둠
+setTimeout(() => { if (!state.g?.key) document.querySelector("#voice-more").open = true; }, 900);
+</script>
 </body>
 </html>

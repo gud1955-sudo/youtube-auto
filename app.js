@@ -783,7 +783,14 @@ const thumbCache = new Map();
 function thumbURL(f) { if (!thumbCache.has(f)) thumbCache.set(f, URL.createObjectURL(f)); return thumbCache.get(f); }
 
 // 장면 하나의 사진만 바꾸기 (file=null 이면 빼기 → 앞 사진이 이어짐)
+const isVideoFile = (f) => f.type.startsWith("video/") || /\.(mp4|webm|mov|m4v)$/i.test(f.name);
+function setSceneVideo(num, file) {
+  if (file) state.videos.set(num, [{ part: 1, file }]); else state.videos.delete(num);
+  renderGrid();
+  toast(file ? `장면 ${pad3(num)}에 영상을 넣었습니다` : `장면 ${pad3(num)} 영상을 뺐습니다`);
+}
 function setSceneImage(num, file) {
+  if (file && isVideoFile(file)) return setSceneVideo(num, file);
   if (file && !(file.type.startsWith("image/") || /\.(png|jpe?g|webp)$/i.test(file.name))) return toast("사진 파일을 넣어 주세요");
   state.images.set(num, file || null);
   if (num === clipScene()) state.thumbFixed = file || null;
@@ -792,19 +799,22 @@ function setSceneImage(num, file) {
   toast(file ? `장면 ${pad3(num)} 사진을 바꿨습니다` : `장면 ${pad3(num)} 사진을 뺐습니다 (앞 사진이 이어서 나옴)`);
 }
 function renderGrid() {
+  if (state.scenes.length) {
+    const first = clipScene();
+    for (const [k, list] of [...state.videos]) if (k !== first && list.some((x) => x.part <= 2) && !state.scenes.some((sc) => sc.num === k)) { state.videos.delete(k); state.videos.set(first, [...(state.videos.get(first) || []), ...list].sort((a, b) => a.part - b.part)); }
+  }
   drawClips?.();
   // 썸네일 칸에 넣은 사진은 항상 첫 장면에 (대본을 나중에 넣어 번호가 바뀌어도)
   if (state.thumbFixed && state.images.get(clipScene()) !== state.thumbFixed) state.images.set(clipScene(), state.thumbFixed);
   drawThumbSlot?.();
   if (state.images.get(clipScene()) !== tm.src) drawThumbMaker();
+  if (typeof abRedraw === "function") abRedraw();
   const g = $("#grid"); g.innerHTML = "";
   const st = $("#img-state");
   if (!state.scenes.length) {
     g.append(el("p", { class: "empty" }, state.images.size + state.imageOrder.length ? `사진 ${state.images.size + state.imageOrder.length}장 들어옴 — 대본을 넣으면 장면별로 보여줍니다.` : "대본을 넣으면 장면별 사진 칸이 생깁니다."));
     st.textContent = ""; return;
   }
-  const first = clipScene();
-  for (const [k, list] of [...state.videos]) if (k !== first && list.some((x) => x.part <= 2) && !state.scenes.some((sc) => sc.num === k)) { state.videos.delete(k); state.videos.set(first, [...(state.videos.get(first) || []), ...list].sort((a, b) => a.part - b.part)); }
   const info = state.scenes.map((sc, i) => ({ sc, i, f: imageFor(sc.num, i), nv: state.videos.get(sc.num)?.length || 0 }));
   const missList = info.filter((x) => !x.f && !x.nv);
   const total = info.length, have = total - missList.length;
@@ -842,17 +852,18 @@ function renderGrid() {
     const ok = f ? el("span", { class: "okbadge", title: f.name }, "✓") : null;
     const unsure = f && state.matchUnsure?.has(sc.num) ? el("span", { class: "unsure", title: "AI가 헷갈린 장면입니다. 맞는지 확인하고, 틀리면 '바꾸기'로 고치세요" }, "확인") : null;
     // 장면마다 사진 바꾸기·빼기 (사진을 끌어다 놓아도 바뀜)
-    const pick = el("input", { type: "file", accept: "image/*", hidden: true, onchange: (e) => { setSceneImage(sc.num, e.target.files[0]); } });
+    const pick = el("input", { type: "file", accept: "image/*,video/*", hidden: true, onchange: (e) => { setSceneImage(sc.num, e.target.files[0]); } });
     const acts = el("div", { class: "tacts" },
       el("button", { class: "tbtn", type: "button", title: "이 장면 사진만 다른 사진으로", onclick: (e) => { e.stopPropagation(); pick.click(); } }, f ? "바꾸기" : "넣기"),
-      f ? el("button", { class: "tbtn", type: "button", title: "이 장면 사진 빼기 (앞 사진이 이어서 나옴)", onclick: (e) => { e.stopPropagation(); setSceneImage(sc.num, null); } }, "빼기") : null);
+      f ? el("button", { class: "tbtn", type: "button", title: "이 장면 사진 빼기 (앞 사진이 이어서 나옴)", onclick: (e) => { e.stopPropagation(); setSceneImage(sc.num, null); } }, "빼기") : null,
+      nv ? el("button", { class: "tbtn", type: "button", onclick: (e) => { e.stopPropagation(); setSceneVideo(sc.num, null); } }, "영상 빼기") : null);
     const tile = el("div", { class: "tile" + (f || nv ? "" : " miss") }, ph, regen, vbadge, ok, unsure, acts, pick,
       el("div", { class: "cap" }, el("b", {}, pad3(sc.num)), sc.chapter ? `· ${sc.chapter}` : "", el("span", {}, f ? f.name : sc.lines[0].text)));
     ph.style.cursor = "pointer"; ph.title = "누르면 이 장면 사진만 바꿉니다 (사진을 끌어다 놓아도 됨)";
     ph.onclick = () => pick.click();
     tile.addEventListener("dragover", (e) => { e.preventDefault(); e.stopPropagation(); tile.classList.add("over"); });
     tile.addEventListener("dragleave", () => tile.classList.remove("over"));
-    tile.addEventListener("drop", (e) => { e.preventDefault(); e.stopPropagation(); tile.classList.remove("over"); const file = [...e.dataTransfer.files].find((x) => x.type.startsWith("image/") || /\.(png|jpe?g|webp)$/i.test(x.name)); if (file) setSceneImage(sc.num, file); else toast("사진 파일을 놓아 주세요"); });
+    tile.addEventListener("drop", (e) => { e.preventDefault(); e.stopPropagation(); tile.classList.remove("over"); const file = [...e.dataTransfer.files].find((x) => isVideoFile(x) || x.type.startsWith("image/") || /\.(png|jpe?g|webp)$/i.test(x.name)); if (file) setSceneImage(sc.num, file); else toast("사진이나 영상 파일을 놓아 주세요"); });
     g.append(tile);
   }
   st.textContent = `✓ 사진 ${have}장`; st.className = "state ok";
@@ -862,16 +873,17 @@ function renderGrid() {
 const clipScene = () => state.scenes[0]?.num ?? 1;
 function setClip(part, file) {
   const num = clipScene();
-  // 다른 번호로 들어가 있던 같은 순서 영상도 정리
-  for (const [k, list] of state.videos) { const l = list.filter((x) => x.part !== part); if (l.length) state.videos.set(k, l); else state.videos.delete(k); }
-  if (file) { const l = state.videos.get(num) || []; l.push({ part, file }); l.sort((a, b) => a.part - b.part); state.videos.set(num, l); }
+  // 첫 장면 칸만 바꿈 (다른 장면에 넣은 영상은 그대로 둠)
+  const l = (state.videos.get(num) || []).filter((x) => x.part !== part);
+  if (file) { l.push({ part, file }); l.sort((a, b) => a.part - b.part); }
+  if (l.length) state.videos.set(num, l); else state.videos.delete(num);
   renderGrid();
 }
 const clipURLs = {};
 function drawClips() {
   document.querySelectorAll(".clip-slot[data-part]").forEach((slot) => {
     const part = +slot.dataset.part;
-    let f = null; for (const list of state.videos.values()) { const x = list.find((y) => y.part === part); if (x) f = x.file; }
+    const f = (state.videos.get(clipScene()) || []).find((y) => y.part === part)?.file || null;
     slot.querySelector(".clip-name").textContent = f ? "✓ " + f.name : "끌어다 놓거나 클릭";
     slot.classList.toggle("has", !!f);
     const v = slot.querySelector("video");
@@ -1084,7 +1096,7 @@ function initThumbMaker() {
   drop.ondrop = (e) => { e.preventDefault(); e.stopPropagation(); drop.classList.remove("over"); setThumbPhoto(e.dataTransfer.files[0]); };
   let raf = 0; const redraw = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => drawThumbMaker()); };
   ["#tm-quote", "#tm-title1", "#tm-stretch", "#tm-area", "#tm-font", "#tm-shade", "#tm-posy", "#tm-posx", "#tm-zoom"].forEach((id) => { $(id).addEventListener("input", redraw); $(id).addEventListener("change", redraw); });
-  for (const [id, key] of [["#tm-font", "tmFont"], ["#tm-stretch", "tmStretch2"], ["#tm-area", "tmArea2"], ["#tm-shade", "tmShade"]]) {
+  for (const [id, key] of [["#tm-font", "tmFont"], ["#tm-stretch", "tmStretch3"], ["#tm-area", "tmArea2"], ["#tm-shade", "tmShade"]]) {
     const e = $(id); store.get(key, null).then((v) => { if (v != null) { if (e.type === "checkbox") e.checked = v; else e.value = v; redraw(); } });
     e.addEventListener("change", () => store.set(key, e.type === "checkbox" ? e.checked : e.value));
   }
@@ -1279,6 +1291,7 @@ function initClips() {
     const v = slot.querySelector("video");
     v.onmouseenter = () => v.play().catch(() => {}); v.onmouseleave = () => { v.pause(); v.currentTime = 0; };
   });
+  const to = $("#opt-talkover"); if (to) { store.get("talkOver", false).then((v) => (to.checked = !!v)); to.onchange = () => store.set("talkOver", to.checked); }
   drawClips();
 }
 
@@ -1539,7 +1552,9 @@ async function makeVoices(jobs, mock) {
 }
 
 // 맨 앞 하이라이트 영상(첫 장면의 영상 1·2) 길이 합 — 이 동안은 내레이션 없이 영상만 나옴
+const talkOverIntro = () => !!$("#opt-talkover")?.checked; // 첫 영상이 나오는 동안 바로 낭독 시작
 async function preRollDur(scenes) {
+  if (talkOverIntro()) return 0;
   const list = state.videos.get(scenes[0]?.num) || [];
   let sum = 0;
   for (const { file } of list) {
@@ -2030,7 +2045,9 @@ async function render({ scenes, tl, cues, useZoom, subSize, writable, mock, t0 }
     const list = state.videos.get(scenes[0].num) || [];
     for (let k = 0; k < vids.length; k++) {
       const file = list[k]?.file;
-      if (file) { try { const pcm = await decodeAt(await file.arrayBuffer(), sampleRate); mixes.push({ pcm: pcm.subarray(0, Math.round(vids[k].dur * sampleRate)), s0: Math.round(off * sampleRate), gain: clipVol }); } catch { /* 소리 없는 영상 */ } }
+      if (file) { try { const pcm = await decodeAt(await file.arrayBuffer(), sampleRate); 
+        const over = talkOverIntro(), len = over ? Math.min(vids[k].dur, Math.max(0, scenes[0].end - off)) : vids[k].dur; // 낭독과 겹치면 작게, 장면이 끝나면 멈춤
+        mixes.push({ pcm: pcm.subarray(0, Math.round(len * sampleRate)), s0: Math.round(off * sampleRate), gain: over ? clipVol * 0.15 : clipVol }); } catch { /* 소리 없는 영상 */ } }
       off += vids[k].dur;
     }
   }
@@ -2224,7 +2241,7 @@ async function init() {
   window.addEventListener("drop", (e) => { e.preventDefault(); if (e.target.closest?.("#drop, #vrew-drop")) return; if (e.dataTransfer?.files?.length) addImages(e.dataTransfer.files); });
   fillFontSelect($("#opt-font"), "Jua|400"); fillFontSelect($("#tm-font"), "Jalnan|400");
   initSub(); initClips(); initPreview(); initThumbMaker();
-  $("#img-clear").onclick = () => { state.images.clear(); state.imageOrder = []; for (const u of thumbCache.values()) URL.revokeObjectURL(u); thumbCache.clear(); if (state.auto || state.mode === "vrew") onScriptChange(); else renderGrid(); };
+  $("#img-clear").onclick = () => { state.images.clear(); state.imageOrder = []; state.thumbFixed = null; state.videos.clear(); for (const u of thumbCache.values()) URL.revokeObjectURL(u); thumbCache.clear(); if (state.auto || state.mode === "vrew") onScriptChange(); else renderGrid(); };
 
   $("#build").onclick = build;
   $("#cancel").onclick = () => { state.cancel = true; setStage("중지하는 중…"); };
