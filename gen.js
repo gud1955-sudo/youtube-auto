@@ -127,7 +127,7 @@ class GenError extends Error { constructor(msg, fatal) { super(msg); this.fatal 
 
 async function gemGenerate(prompt, refChars, aspect) {
   const g = state.gen;
-  if (!g.key) throw new GenError("Gemini API 키를 먼저 저장하세요.", true);
+  if (!g.key) throw new GenError("설정에서 사진 키를 먼저 저장하세요.", true);
   const parts = [];
   const withRef = refChars.filter((c) => g.refs.has(c.name));
   if (withRef.length) {
@@ -182,93 +182,68 @@ async function cachedGenerate(kind, prompt, refChars, aspect, fresh) {
 }
 
 // ───────── 화면 ─────────
-function setResult(id, blob) {
+function setResult(id, blob, text) {
   const g = state.gen; const old = g.results.get(id);
   if (old) URL.revokeObjectURL(old.url);
-  g.results.set(id, { blob, url: URL.createObjectURL(blob) });
+  const res = { blob, text, url: URL.createObjectURL(blob) }; g.results.set(id, res);
   g.failed.delete(id);
   if (id.startsWith("S")) {
     const num = +id.slice(1);
     const ext = blob.type.includes("jpeg") ? "jpg" : "png";
-    state.images.set(num, new File([blob], `${pad3(num)}.${ext}`, { type: blob.type }));
+    res.file = new File([blob], `${pad3(num)}.${ext}`, { type: blob.type }); state.images.set(num, res.file);
   }
 }
 
 function genSummary() {
   const g = state.gen, box = $("#gen-summary"); box.innerHTML = "";
-  if (!g.scenes.length && !g.chars.length && !g.thumbs.length) { box.append(el("div", { class: "msgs" }, "코워크가 준 이미지 프롬프트를 붙여넣으면 인물·썸네일·장면 사진 목록이 나옵니다.")); return; }
-  const n = g.scenes.length + g.thumbs.length + g.chars.filter((c) => c.portrait).length * 2;
-  const won = Math.round(n * GEM.models[g.model].price * GEM.krw / 100) * 100;
-  const k = (big, small) => el("div", { class: "k" }, el("b", {}, big), el("span", {}, small));
-  box.append(
-    k(`${g.chars.length}명`, "인물"),
-    k(`${g.thumbs.length}장`, "썸네일"),
-    k(`${g.scenes.length}장`, `장면 사진${g.scenes.length ? ` (${pad3(g.scenes[0].num)}~${pad3(g.scenes[g.scenes.length - 1].num)})` : ""}`),
-    k(`약 ${won.toLocaleString()}원`, `전부 만들 때 (${GEM.models[g.model].label})`),
-  );
-  const done = g.scenes.filter((s) => g.results.has("S" + s.num)).length;
-  if (g.scenes.length) box.append(el("div", { class: "msgs" }, `장면 사진 ${done}/${g.scenes.length}장 완료` + (g.failed.size ? ` · 실패 ${g.failed.size}장` : "")));
-  if (g.errors.length) box.append(el("div", { class: "msgs" }, ...g.errors.slice(0, 6).map((e) => el("div", { class: "msg-warn" }, "· " + e))));
-  if (state.scenes.length && g.scenes.length) {
-    const want = state.scenes.length, have = g.scenes.length + 1;
-    if (want !== have) box.append(el("div", { class: "msgs msg-warn" }, `· 대본 장면은 ${want}개인데 프롬프트는 장면 ${have}개분(001 썸네일 포함)입니다. 번호가 맞는지 확인하세요.`));
-  }
+  if (!g.scenes.length && !g.chars.length && !g.thumbs.length) return;
+  const ids = [...g.thumbs.map((t) => "T" + t.id), ...g.scenes.map((s) => "S" + s.num)];
+  const left = ids.filter((id) => !g.results.has(id)).length, won = Math.round(left * GEM.models[g.model].price * GEM.krw / 100) * 100;
+  box.append(el("b", {}, left ? `남은 사진 ${left}장, 약 ${won.toLocaleString()}원` : `사진 ${ids.length}장을 모두 만들었습니다`),
+    el("span", {}, `장면 ${g.scenes.length}장, 썸네일 ${g.thumbs.length}장${g.failed.size ? `, 실패 ${g.failed.size}장` : ""}. 한 번 만든 사진은 저장되어 다시 돈이 들지 않습니다.`));
+  for (const e of g.errors.slice(0, 6)) box.append(el("span", { class: "msg-warn" }, e));
+  if (state.scenes.length && g.scenes.length && state.scenes.length !== g.scenes.length + 1)
+    box.append(el("span", { class: "msg-warn" }, `대본은 장면 ${state.scenes.length}개인데 프롬프트는 ${g.scenes.length + 1}개분입니다. 번호가 맞는지 확인하세요.`));
 }
 
+// 인물마다 얼굴 한 칸: 끌어다 놓거나, 고르거나, 후보 두 장을 만들어 하나를 누름
 function renderChars() {
   const g = state.gen, box = $("#gen-chars"); box.innerHTML = "";
-  if (!g.chars.length) return;
   for (const c of g.chars) {
     const ref = g.refs.get(c.name);
-    const img = el("div", { class: "ref" + (ref ? "" : " none") }, ref ? "" : "참고 사진 없음");
-    if (ref) img.style.backgroundImage = `url("${URL.createObjectURL(ref)}")`;
+    const pick = el("input", { type: "file", accept: "image/*", hidden: true, onchange: (e) => { const f = e.target.files[0]; if (f) setRef(c.name, f); } });
+    const img = el("button", { type: "button", class: "face-img" + (ref ? "" : " none"), title: `${c.name} 얼굴 고르기`, onclick: () => pick.click() }, ref ? "" : "얼굴 없음");
+    if (ref) img.style.backgroundImage = `url("${thumbURL(ref)}")`;
     const cands = el("div", { class: "cands" });
-    const upload = el("input", { type: "file", accept: "image/*", hidden: true });
-    upload.onchange = async () => { const f = upload.files[0]; if (f) { await setRef(c.name, f); } };
-    const make = el("button", { class: "btn ghost", onclick: () => makePortraits(c, cands, make) }, c.portrait ? "후보 2장 만들기" : "인물사진 프롬프트 없음");
-    if (!c.portrait) make.disabled = true;
-    box.append(el("div", { class: "char-row" },
-      img,
-      el("div", { class: "char-info" }, el("b", {}, c.name), el("span", { class: "hint" }, c.desc.slice(0, 120) + (c.desc.length > 120 ? "…" : "")),
-        el("div", { class: "row" }, make, el("label", { class: "btn ghost" }, "내 사진 올리기", upload), ref ? el("button", { class: "btn ghost", onclick: () => setRef(c.name, null) }, "빼기") : null),
-        cands)));
+    const make = el("button", { type: "button", class: "btn text", onclick: () => makePortraits(c, make) }, ref || c.cands ? "후보 다시 만들기" : "후보 2장 만들기");
+    if (!c.portrait) make.hidden = true;
+    for (const b of c.cands || []) cands.append(el("button", { type: "button", class: "cand", title: "이 얼굴로 정하기", onclick: () => { c.cands = null; setRef(c.name, b); } }, el("img", { src: thumbURL(b), alt: `${c.name} 후보` })));
+    const card = el("div", { class: "face" }, img, pick, el("b", {}, c.name), c.cands ? el("small", {}, "마음에 드는 얼굴을 누르세요") : null, cands, make);
+    card.addEventListener("dragover", (e) => { e.preventDefault(); e.stopPropagation(); card.classList.add("over"); });
+    card.addEventListener("dragleave", (e) => { if (!card.contains(e.relatedTarget)) card.classList.remove("over"); });
+    card.addEventListener("drop", (e) => { e.preventDefault(); e.stopPropagation(); card.classList.remove("over"); const f = [...e.dataTransfer.files].find((x) => x.type.startsWith("image/")); if (f) setRef(c.name, f); else toast("사진 파일을 넣어 주세요"); });
+    box.append(card);
   }
 }
 
-async function setRef(name, blob) {
-  if (blob) { state.gen.refs.set(name, blob); await idb.put("ref:" + name, { blob }); }
-  else { state.gen.refs.delete(name); await idb.put("ref:" + name, { blob: null }); }
-  renderChars(); toast(blob ? `${name} 참고 사진을 정했습니다` : `${name} 참고 사진을 뺐습니다`);
+async function setRef(name, blob, quiet) {
+  if (blob) { state.gen.refs.set(name, blob); await idb.put(refKey(name), { blob }); }
+  else { state.gen.refs.delete(name); await idb.put(refKey(name), { blob: null }); }
+  renderChars(); if (!quiet) toast(blob ? `${name} 참고 사진을 정했습니다` : `${name} 참고 사진을 뺐습니다`);
 }
 
-async function makePortraits(c, box, btn) {
-  btn.disabled = true; btn.textContent = "만드는 중…"; box.innerHTML = "";
+async function makePortraits(c, btn) {
+  if (!state.gen.key) return toast("설정에서 사진 키를 먼저 저장하세요");
+  btn.disabled = true; btn.textContent = "만드는 중…";
   try {
     const prompt = c.portrait + PORTRAIT_SUFFIX;
     c.take = (c.take ?? -2) + 2;
-    const blobs = await Promise.all([0, 1].map((i) => cachedGenerate("portrait", prompt + ((c.take + i) ? ` (take ${c.take + i + 1})` : ""), [], "1:1", false)));
-    for (const b of blobs) {
-      const u = URL.createObjectURL(b);
-      box.append(el("button", { class: "cand", title: "이 사진으로 정하기", onclick: () => setRef(c.name, b) }, el("img", { src: u, alt: "" })));
-    }
-    box.prepend(el("div", { class: "hint" }, "마음에 드는 사진을 누르면 참고 사진으로 정해집니다. 둘 다 별로면 한 번 더 누르세요."));
+    c.cands = await Promise.all([0, 1].map((i) => cachedGenerate("portrait", prompt + ((c.take + i) ? ` (take ${c.take + i + 1})` : ""), [], "1:1", false)));
   } catch (e) { toast(e.message, 7000); }
-  finally { btn.disabled = false; btn.textContent = "후보 2장 다시 만들기"; }
+  renderChars();
 }
 
-function renderThumbs() {
-  const g = state.gen, box = $("#gen-thumbs"); box.innerHTML = "";
-  for (const t of g.thumbs) {
-    const r = g.results.get("T" + t.id);
-    const ph = el("div", { class: "ph" }, r ? "" : g.failed.get("T" + t.id) || "아직 없음");
-    if (r) ph.style.backgroundImage = `url("${r.url}")`;
-    box.append(el("div", { class: "tile thumb" }, ph, el("div", { class: "cap" }, el("b", {}, "썸네일 " + t.id),
-      el("div", { class: "row" },
-        el("button", { class: "btn ghost", onclick: () => genOne("T" + t.id, true) }, r ? "다시" : "만들기"),
-        r ? el("button", { class: "btn ghost", onclick: () => download(`썸네일_${t.id}.png`, r.blob) }, "저장") : null,
-        r ? el("button", { class: "btn ghost", title: "이 썸네일을 장면 001 사진으로 씀", onclick: () => { state.images.set(1, new File([r.blob], "001.png", { type: r.blob.type })); state.gen.thumb001 = t.id; toast(`썸네일 ${t.id} 를 장면 001 사진으로 넣었습니다`); renderGrid(); } }, "001로 쓰기") : null))));
-  }
-}
+function renderThumbs() { if (typeof abRedraw === "function") abRedraw(); }
 
 function jobFor(id) {
   const g = state.gen;
@@ -280,10 +255,12 @@ function jobFor(id) {
 async function genOne(id, fresh) {
   const j = jobFor(id); if (!j) return;
   try {
-    setResult(id, await cachedGenerate(id, j.text, j.used, j.aspect, fresh));
-    if (id === "TA" && !state.images.has(1)) { state.images.set(1, new File([state.gen.results.get(id).blob], "001.png", { type: "image/png" })); state.gen.thumb001 = "A"; }
+    const blob = await cachedGenerate(id, j.text, j.used, j.aspect, fresh);
+    if (jobFor(id)?.text !== j.text) return; // 만드는 사이에 다른 편으로 바뀜
+    setResult(id, blob, j.text);
+    if (id === "TA" && !state.thumbFixed && (!state.images.has(1) || state.gen.thumb001 === "A")) { const r = state.gen.results.get(id); r.file = new File([r.blob], "001.png", { type: "image/png" }); state.images.set(1, r.file); state.gen.thumb001 = "A"; }
   } catch (e) {
-    state.gen.failed.set(id, e.message);
+    if (e.fatal || jobFor(id)?.text === j.text) state.gen.failed.set(id, e.message);
     if (e.fatal) throw e;
   } finally {
     if (id.startsWith("T")) renderThumbs(); else renderGrid();
@@ -294,7 +271,7 @@ async function genOne(id, fresh) {
 async function genAll(onlyFailed) {
   const g = state.gen;
   if (g.running) return;
-  if (!g.key) return toast("Gemini API 키를 먼저 저장하세요");
+  if (!g.key) return toast("설정에서 사진 키를 먼저 저장하세요");
   const ids = [...g.thumbs.map((t) => "T" + t.id), ...g.scenes.map((s) => "S" + s.num)]
     .filter((id) => onlyFailed ? g.failed.has(id) : !g.results.has(id));
   if (!ids.length) return toast(onlyFailed ? "실패한 사진이 없습니다" : "이미 다 만들었습니다");
@@ -320,8 +297,8 @@ async function genAll(onlyFailed) {
   g.running = false; $("#gen-all").disabled = false; $("#gen-stop").hidden = true;
   if (fatal) { st.textContent = "중단됨"; st.className = "state err"; toast(fatal.message, 8000); }
   else if (g.stop) { st.textContent = "중지함"; st.className = "state warn"; }
-  else if (g.failed.size) { st.textContent = `완료 · 실패 ${g.failed.size}장 (아래 [실패한 것만 다시])`; st.className = "state warn"; }
-  else { st.textContent = "✓ 사진 완성"; st.className = "state ok"; }
+  else if (g.failed.size) { st.textContent = `완료 · 실패 ${g.failed.size}장`; st.className = "state warn"; }
+  else { st.textContent = "사진 완성"; st.className = "state ok"; }
   $("#gen-retry").hidden = !g.failed.size;
   renderFailed();
   if (state.mode === "vrew") onScriptChange(); else renderGrid();
@@ -332,20 +309,60 @@ function renderFailed() {
   for (const [id, why] of state.gen.failed) box.append(el("div", { class: "msg-warn" }, `· ${id.startsWith("T") ? "썸네일 " + id.slice(1) : "장면 " + pad3(+id.slice(1))}: ${why}`));
 }
 
+// 기준 얼굴은 편마다 따로 보관. 인물 이름이 절반 넘게 같으면 같은 편으로 봄
+const refKey = (name) => "ref:" + (state.gen.ep ? state.gen.ep + ":" : "") + name;
+async function pickEpisode(names) {
+  const g = state.gen; if (!names.length) return;
+  const eps = await store.get("genEps", []), prev = g.ep;
+  const like = (e) => e.names.filter((n) => names.includes(n)).length / Math.max(e.names.length, names.length);
+  let ep = eps.find((e) => e.id === prev && like(e) > 0.5) || eps.filter((e) => like(e) > 0.5).sort((a, b) => like(b) - like(a))[0];
+  if (!ep) { ep = { id: eps.length ? "e" + Date.now() : "", names }; eps.push(ep); }
+  ep.names = names; await store.set("genEps", eps); g.ep = ep.id;
+  if (prev === undefined || prev === ep.id) return;
+  g.refs.clear();
+  const made = new Set([...g.results.values()].map((r) => r.file));
+  const left = [...state.images.values()].some((f) => !made.has(f)) || state.videos.size || (typeof abItems !== "undefined" && abItems.some((it) => it.own || it.ta?.value.trim()));
+  if (left && confirm("다른 편의 프롬프트입니다. 화면에 남은 지난 편 사진, 영상, 썸네일 문구를 비울까요?")) clearMedia();
+}
+function clearMedia() {
+  state.images.clear(); state.imageOrder = []; state.thumbFixed = null; state.videos.clear(); state.gen.thumb001 = null;
+  if (typeof abItems !== "undefined") for (const it of abItems) { it.own = null; it.spans = []; if (it.ta) it.ta.value = ""; }
+}
+// 프롬프트가 바뀌었거나 없어진 사진은 '만든 것'에서 뺌 (저장된 사진은 그대로라 되돌리면 다시 나옴)
+function dropStale() {
+  const g = state.gen;
+  for (const [id, r] of [...g.results]) {
+    if (jobFor(id)?.text === r.text) continue;
+    const num = id.startsWith("S") ? +id.slice(1) : 1;
+    if (r.file && state.images.get(num) === r.file) state.images.delete(num);
+    URL.revokeObjectURL(r.url); g.results.delete(id);
+  }
+  for (const id of [...g.failed.keys()]) if (!jobFor(id)) g.failed.delete(id);
+}
+async function newEpisode() {
+  if (state.gen.running || state.building) return toast("지금 만들고 있는 것이 끝난 뒤에 시작하세요");
+  if (!confirm("새 편을 시작할까요? 대본, 사진, 영상, 썸네일 문구를 화면에서 비웁니다. 키와 목소리는 그대로 남고, 만든 사진은 지난 프롬프트 파일을 다시 넣으면 돌아옵니다.")) return;
+  clearMedia(); $("#script").value = ""; $("#gen-prompts").value = ""; $("#drop-result").hidden = true;
+  onScriptChange(); await onGenPromptsChange(); renderFailed(); $("#gen-state").textContent = ""; $("#gen-retry").hidden = true;
+  toast("새 편을 시작합니다. 대본과 사진 프롬프트 파일을 넣어 주세요");
+}
+
 async function onGenPromptsChange() {
   const text = $("#gen-prompts").value;
   store.set("genPrompts", text);
   const p = parsePromptFile(text);
   const g = state.gen;
   g.chars = p.chars; g.thumbs = p.thumbs; g.scenes = p.scenes; g.errors = p.errors;
-  for (const c of g.chars) if (!g.refs.has(c.name)) { const r = await idb.get("ref:" + c.name); if (r?.blob) g.refs.set(c.name, r.blob); }
+  await pickEpisode(p.chars.map((c) => c.name));
+  dropStale();
+  for (const c of g.chars) if (!g.refs.has(c.name)) { const r = await idb.get(refKey(c.name)); if (r?.blob) g.refs.set(c.name, r.blob); }
   // 이미 만든 사진(같은 프롬프트) 은 저장된 것 불러오기
   for (const id of [...g.thumbs.map((t) => "T" + t.id), ...g.scenes.map((s) => "S" + s.num)]) {
     if (g.results.has(id)) continue;
     const j = jobFor(id);
     const refSig = j.used.filter((c) => g.refs.has(c.name)).map((c) => c.name + ":" + g.refs.get(c.name).size).join(",");
     const rec = await idb.get("img:" + await sha1([g.model, j.aspect, j.text, refSig].join("|")));
-    if (rec?.blob) { setResult(id, rec.blob); if (id === "TA" && !state.images.has(1)) state.images.set(1, new File([rec.blob], "001.png", { type: rec.blob.type })); }
+    if (rec?.blob) { setResult(id, rec.blob, j.text); if (id === "TA" && !state.images.has(1)) { const r = g.results.get(id); r.file = new File([rec.blob], "001.png", { type: rec.blob.type }); state.images.set(1, r.file); g.thumb001 = "A"; } }
   }
   genSummary(); renderChars(); renderThumbs();
   if (state.mode === "vrew") onScriptChange(); else renderGrid();
@@ -353,7 +370,7 @@ async function onGenPromptsChange() {
 
 // 장면 칸의 [다시] 버튼에서 호출
 async function regenScene(num) {
-  if (!state.gen.key) return toast("Gemini API 키를 먼저 저장하세요");
+  if (!state.gen.key) return toast("설정에서 사진 키를 먼저 저장하세요");
   if (!state.gen.scenes.some((s) => s.num === num)) return toast("이 장면의 프롬프트가 없습니다");
   try { await genOne("S" + num, true); toast(`장면 ${pad3(num)} 을 다시 만들었습니다`); } catch (e) { toast(e.message, 7000); }
 }
@@ -363,19 +380,20 @@ async function initGen() {
   g.key = await store.get("gemKey", "");
   g.model = await store.get("gemModel", "nb21");
   if (!GEM.models[g.model]) g.model = "nb21";
-  if (g.key) { $("#gem-key").value = g.key; $("#gem-key-state").textContent = "✓ 저장됨"; $("#gem-key-state").className = "state ok"; }
+  if (g.key) { $("#gem-key").value = g.key; $("#gem-key-state").textContent = "저장됨"; $("#gem-key-state").className = "state ok"; }
   const ms = $("#gem-model"); ms.innerHTML = "";
   for (const [k, v] of Object.entries(GEM.models)) ms.append(el("option", { value: k }, `${v.label} · 장당 약 ${Math.round(v.price * GEM.krw)}원`));
   ms.value = g.model; ms.onchange = () => { g.model = ms.value; store.set("gemModel", g.model); g.results.clear(); onGenPromptsChange(); };
   $("#gem-key-save").onclick = async () => {
     g.key = $("#gem-key").value.trim(); await store.set("gemKey", g.key);
-    $("#gem-key-state").textContent = g.key ? "✓ 저장됨" : ""; $("#gem-key-state").className = "state ok";
+    $("#gem-key-state").textContent = g.key ? "저장됨" : ""; $("#gem-key-state").className = "state ok";
     toast(g.key ? "Gemini API 키를 저장했습니다" : "키를 지웠습니다");
   };
   const ta = $("#gen-prompts");
   ta.value = await store.get("genPrompts", "");
   let deb; ta.addEventListener("input", () => { clearTimeout(deb); deb = setTimeout(onGenPromptsChange, 400); });
   $("#gen-file").onchange = async (e) => { const f = e.target.files[0]; if (f) { ta.value = await f.text(); onGenPromptsChange(); } e.target.value = ""; };
+  $("#new-ep").onclick = newEpisode;
   $("#gen-all").onclick = () => genAll(false);
   $("#gen-retry").onclick = () => genAll(true);
   $("#gen-stop").onclick = () => { g.stop = true; $("#gen-state").textContent = "중지하는 중… (만들고 있는 사진까지만)"; };

@@ -24,7 +24,7 @@ function gVoiceLabel(v) {
 
 async function gFetch(path, opts = {}, tries = 5) {
   const g = state.g;
-  if (!g.key) throw new ApiError("1번 칸에 구글 API 키를 먼저 저장하세요.", true);
+  if (!g.key) throw new ApiError("설정에서 목소리 키를 먼저 저장하세요.", true);
   const url = `${GTTS.host}${path}${path.includes("?") ? "&" : "?"}key=${encodeURIComponent(g.key)}`;
   let last = "";
   for (let a = 0; a < tries; a++) {
@@ -35,7 +35,7 @@ async function gFetch(path, opts = {}, tries = 5) {
     let j = null; try { j = JSON.parse(txt); } catch { /* 무시 */ }
     if (r.ok) return j;
     const msg = j?.error?.message || txt.slice(0, 200);
-    if (r.status === 400 && /API key not valid|API_KEY_INVALID/i.test(msg)) throw new ApiError("구글 API 키가 잘못되었습니다. 1번 칸의 키를 확인하세요.", true);
+    if (r.status === 400 && /API key not valid|API_KEY_INVALID/i.test(msg)) throw new ApiError("구글 API 키가 잘못되었습니다. 설정의 목소리 키를 확인하세요.", true);
     if (r.status === 403) {
       if (/billing/i.test(msg)) throw new ApiError("구글 클라우드 결제 계정이 연결되지 않았습니다. 사용 안내의 '결제 계정 연결'을 확인하세요.", true);
       if (/has not been used|is disabled|SERVICE_DISABLED/i.test(msg)) throw new ApiError("구글 클라우드에서 'Cloud Text-to-Speech API'가 켜져 있지 않습니다. 사용 안내의 'API 사용 설정'을 확인하세요.", true);
@@ -305,7 +305,7 @@ function fishBody(text, v) {
 async function fishFetch(path, opts = {}) {
   let r;
   try {
-    if (!state.fish.proxy) throw new ApiError("Fish Audio 중계 주소를 먼저 넣어 주세요 (1번 칸 → Fish Audio → 중계 주소).", false);
+    if (!state.fish.proxy) throw new ApiError("Fish Audio 중계 주소를 먼저 넣어 주세요 (설정의 다른 음성 쓰기, Fish Audio).", false);
     r = await fetch(fishBase() + path, { ...opts, headers: { Authorization: "Bearer " + state.fish.key, ...(opts.headers || {}) } });
   } catch (e) {
     throw new ApiError("중계 주소에 연결하지 못했습니다. 주소가 맞는지, Cloudflare에서 배포(Deploy)했는지 확인하세요.", true);

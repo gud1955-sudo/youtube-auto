@@ -469,7 +469,7 @@ function renderSummary() {
   }
   if (!state.scenes.length) {
     st.textContent = $("#script").value.trim() ? "장면 번호를 찾지 못함" : ""; st.className = "state err";
-    if ($("#script").value.trim()) box.append(el("div", { class: "msgs msg-err" }, "[장면 001] 같은 장면 번호 줄이 있어야 합니다. ‘대본 형식 보기’를 눌러 확인하세요."));
+    if ($("#script").value.trim()) box.append(el("div", { class: "msgs msg-err" }, "[장면 001] 같은 장면 번호 줄이 있어야 합니다. 대본 형식 보기를 눌러 확인하세요."));
     return;
   }
   const e = estimate(state.scenes);
@@ -816,40 +816,38 @@ function renderGrid() {
     st.textContent = ""; return;
   }
   const info = state.scenes.map((sc, i) => ({ sc, i, f: imageFor(sc.num, i), nv: state.videos.get(sc.num)?.length || 0 }));
-  const missList = info.filter((x) => !x.f && !x.nv);
+  const missList = info.filter((x) => !x.f && (!x.nv || x.i === 0));
   const total = info.length, have = total - missList.length;
   const nVid = info.reduce((a, x) => a + x.nv, 0);
 
-  // 사진이 하나도 없으면 빈 칸을 늘어놓지 않고 안내만
-  if (!have) {
-    g.append(el("div", { class: "img-sum wait" },
-      el("b", {}, "사진 아직 없음"),
-      el("span", {}, "위 칸에 사진을 넣으면 장면마다 제대로 들어갔는지 여기서 바로 확인됩니다.")));
-    st.textContent = ""; st.className = "state"; return;
-  }
+  // 사진도 프롬프트도 없으면 빈 칸을 늘어놓지 않고 인트로와 장면 1만
+  const bare = !have && !state.gen?.scenes?.length;
 
   // 요약 막대
-  const sum = el("div", { class: "img-sum full" },
-    el("b", {}, `✓ 사진 ${have}장 들어감`),
-    nVid ? el("span", {}, ` · 🎬 영상 ${nVid}개`) : null);
-  if (missList.length) {
+  const sum = el("div", { class: "img-sum" + (missList.length ? "" : " full") },
+    el("b", {}, have ? `장면 ${total}개 가운데 ${have}개 채움` : `장면 ${total}개, 사진은 아직 없음`),
+    nVid ? el("span", {}, `영상 ${nVid}개`) : null);
+  if (have && missList.length) {
     const nums = missList.slice(0, 20).map((x) => pad3(x.sc.num)).join(", ") + (missList.length > 20 ? " …" : "");
-    sum.append(el("div", { class: "miss-nums" }, `사진 없는 번호: ${nums}`, el("small", {}, " — 사진이 없는 곳은 바로 앞 사진이 이어서 나옵니다")));
-    const only = el("label", { class: "only-miss" }, el("input", { type: "checkbox", checked: !!state.onlyMiss, onchange: (e) => { state.onlyMiss = e.target.checked; renderGrid(); } }), " 빠진 장면만 보기");
+    sum.append(el("div", { class: "miss-nums" }, `빈 장면: ${nums}`, el("small", {}, " (바로 앞 사진이 이어서 나옵니다)")));
+    const only = el("label", { class: "only-miss" }, el("input", { type: "checkbox", checked: !!state.onlyMiss, onchange: (e) => { state.onlyMiss = e.target.checked; renderGrid(); } }), " 빈 장면만 보기");
     sum.append(only);
   }
   g.append(sum);
 
-  const list = missList.length && state.onlyMiss ? missList : info;
-  for (const { sc, f, nv } of list) {
+  const firstNum = clipScene();
+  const list = have && missList.length && state.onlyMiss ? missList : bare ? info.slice(0, 1) : info;
+  if (!(have && missList.length && state.onlyMiss)) g.append(introTile());
+  for (const { sc, f, nv: allVid } of list) {
+    const isFirst = sc.num === firstNum, nv = isFirst ? 0 : allVid; // 첫 장면의 영상은 인트로 칸에 보임
     const why = state.gen?.failed?.get("S" + sc.num);
-    const ph = el("div", { class: "ph" }, f ? "" : nv ? "🎬 영상" : why ? "생성 실패" : "비어 있음");
+    const ph = el("div", { class: "ph" }, f ? "" : nv ? "영상" : why ? "생성 실패" : "비어 있음");
     if (f) ph.style.backgroundImage = `url("${thumbURL(f)}")`;
     if (why) ph.title = why;
     const canRegen = state.gen?.scenes?.some((x) => x.num === sc.num);
-    const regen = canRegen ? el("button", { class: "regen", title: "이 장면 사진 다시 만들기", onclick: (e) => { e.stopPropagation(); e.target.disabled = true; e.target.textContent = "…"; regenScene(sc.num); } }, "다시") : null;
-    const vbadge = nv ? el("span", { class: "vbadge", title: "이 장면 앞부분에 영상 클립이 먼저 나오고, 남는 시간에 사진이 나옵니다" }, `🎬 영상 ${nv}개`) : null;
-    const ok = f ? el("span", { class: "okbadge", title: f.name }, "✓") : null;
+    const regen = canRegen ? el("button", { class: "regen", title: "이 장면 사진 다시 만들기", onclick: (e) => { e.stopPropagation(); e.target.disabled = true; e.target.textContent = "…"; regenScene(sc.num); } }, f ? "다시" : "만들기") : null;
+    const vbadge = nv ? el("span", { class: "vbadge", title: "이 장면 앞부분에 영상 클립이 먼저 나오고, 남는 시간에 사진이 나옵니다" }, `영상 ${nv}개`) : null;
+    const ok = null;
     const unsure = f && state.matchUnsure?.has(sc.num) ? el("span", { class: "unsure", title: "AI가 헷갈린 장면입니다. 맞는지 확인하고, 틀리면 '바꾸기'로 고치세요" }, "확인") : null;
     // 장면마다 사진 바꾸기·빼기 (사진을 끌어다 놓아도 바뀜)
     const pick = el("input", { type: "file", accept: "image/*,video/*", hidden: true, onchange: (e) => { setSceneImage(sc.num, e.target.files[0]); } });
@@ -858,7 +856,7 @@ function renderGrid() {
       f ? el("button", { class: "tbtn", type: "button", title: "이 장면 사진 빼기 (앞 사진이 이어서 나옴)", onclick: (e) => { e.stopPropagation(); setSceneImage(sc.num, null); } }, "빼기") : null,
       nv ? el("button", { class: "tbtn", type: "button", onclick: (e) => { e.stopPropagation(); setSceneVideo(sc.num, null); } }, "영상 빼기") : null);
     const tile = el("div", { class: "tile" + (f || nv ? "" : " miss") }, ph, regen, vbadge, ok, unsure, acts, pick,
-      el("div", { class: "cap" }, el("b", {}, pad3(sc.num)), sc.chapter ? `· ${sc.chapter}` : "", el("span", {}, f ? f.name : sc.lines[0].text)));
+      el("div", { class: "cap" }, el("b", {}, pad3(sc.num)), isFirst ? "썸네일 사진" : sc.chapter || "", el("span", { title: sc.lines[0].text }, sc.lines[0].text)));
     ph.style.cursor = "pointer"; ph.title = "누르면 이 장면 사진만 바꿉니다 (사진을 끌어다 놓아도 됨)";
     ph.onclick = () => pick.click();
     tile.addEventListener("dragover", (e) => { e.preventDefault(); e.stopPropagation(); tile.classList.add("over"); });
@@ -866,7 +864,23 @@ function renderGrid() {
     tile.addEventListener("drop", (e) => { e.preventDefault(); e.stopPropagation(); tile.classList.remove("over"); const file = [...e.dataTransfer.files].find((x) => isVideoFile(x) || x.type.startsWith("image/") || /\.(png|jpe?g|webp)$/i.test(x.name)); if (file) setSceneImage(sc.num, file); else toast("사진이나 영상 파일을 놓아 주세요"); });
     g.append(tile);
   }
-  st.textContent = `✓ 사진 ${have}장`; st.className = "state ok";
+  st.textContent = have ? `${have}/${total}장` : ""; st.className = "state" + (missList.length ? "" : " ok");
+}
+// 맨 앞 인트로 영상 칸 (장면 판의 첫 칸)
+function introTile() {
+  const num = clipScene(), vids = state.videos.get(num) || [], f = vids[0]?.file || null;
+  const ph = el("div", { class: "ph" }, f ? "" : "비어 있음");
+  if (f) { const v = el("video", { src: thumbURL(f), muted: true, playsinline: true, preload: "metadata" }); v.muted = true; v.onmouseenter = () => v.play().catch(() => {}); v.onmouseleave = () => { v.pause(); v.currentTime = 0; }; ph.append(v); }
+  const take = (x) => { if (!x) return; if (!isVideoFile(x)) return toast("인트로 칸에는 영상 파일(mp4)을 넣어 주세요"); state.videos.delete(num); setClip(1, x); };
+  const pick = el("input", { type: "file", accept: "video/*", hidden: true, onchange: (e) => take(e.target.files[0]) });
+  const tile = el("div", { class: "tile intro" + (f ? "" : " miss") }, ph, pick,
+    el("div", { class: "tacts" }, el("button", { class: "tbtn", type: "button", onclick: () => pick.click() }, f ? "바꾸기" : "넣기"),
+      f ? el("button", { class: "tbtn", type: "button", onclick: () => setSceneVideo(num, null) }, "빼기") : null),
+    el("div", { class: "cap" }, el("b", {}, "인트로"), vids.length > 1 ? `영상 ${vids.length}개` : "영상", el("span", {}, f ? f.name : "맨 처음에 나옵니다")));
+  tile.addEventListener("dragover", (e) => { e.preventDefault(); e.stopPropagation(); tile.classList.add("over"); });
+  tile.addEventListener("dragleave", () => tile.classList.remove("over"));
+  tile.addEventListener("drop", (e) => { e.preventDefault(); e.stopPropagation(); tile.classList.remove("over"); take([...e.dataTransfer.files].find(isVideoFile) || e.dataTransfer.files[0]); });
+  return tile;
 }
 
 // ───────────────────────── 맨 앞 하이라이트 영상 1·2 (첫 장면 앞부분에 순서대로) ─────────────────────────
@@ -1386,11 +1400,11 @@ async function build() {
   }
   if (!state.scenes.length) return toast("대본을 먼저 넣으세요");
   if (!mock && state.mode === "google" && state.g?.engine === "fish") {
-    if (!state.fish?.key) return toast("1번 칸에 Fish Audio API 키를 먼저 저장하세요");
+    if (!state.fish?.key) return toast("설정에서 Fish Audio 키를 먼저 저장하세요");
     if (!state.fish.voice?.id) return toast("Fish Audio 목소리를 먼저 고르세요");
     gSyncCast();
   } else if (!mock && state.mode === "google") {
-    if (!state.g?.key) return toast("1번 칸에 구글 API 키를 먼저 저장하세요");
+    if (!state.g?.key) return toast("설정에서 목소리 키를 먼저 저장하세요");
     if (!state.g.voice) return toast("목소리를 먼저 고르세요");
     gSyncCast();
   } else if (!mock && !vrew) {
@@ -1866,7 +1880,7 @@ function initPreview() {
     if (seg < clips.length) {
       const v = vidFor(clips[seg]);
       if (v.readyState >= 2) { const s = Math.max(CFG.W / v.videoWidth, CFG.H / v.videoHeight), dw = v.videoWidth * s, dh = v.videoHeight * s; ctx.drawImage(v, (CFG.W - dw) / 2, (CFG.H - dh) / 2, dw, dh); }
-      capNote = `🎬 인트로 영상 재생 중 · `;
+      capNote = `인트로 영상 재생 중 · `;
     } else {
       const img = await pvSample();
       const si = seg - clips.length, p = Math.min(1, ts / CYCLE);
@@ -2233,12 +2247,12 @@ async function init() {
   $("#voices-load").onclick = () => loadVoices(true);
 
   const drop = $("#drop");
-  $("#img-input").onchange = (e) => { addImages(e.target.files); e.target.value = ""; };
+  $("#img-input").onchange = (e) => { const fs = [...e.target.files]; e.target.value = ""; dropAll(fs); };
   ["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
   ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
-  drop.addEventListener("drop", (e) => addImages(e.dataTransfer.files));
+  drop.addEventListener("drop", (e) => dropAll(e.dataTransfer.files));
   window.addEventListener("dragover", (e) => e.preventDefault());
-  window.addEventListener("drop", (e) => { e.preventDefault(); if (e.target.closest?.("#drop, #vrew-drop")) return; if (e.dataTransfer?.files?.length) addImages(e.dataTransfer.files); });
+  window.addEventListener("drop", (e) => { e.preventDefault(); if (e.target.closest?.("#drop, #vrew-drop")) return; if (e.dataTransfer?.files?.length) dropAll(e.dataTransfer.files); });
   fillFontSelect($("#opt-font"), "Jua|400"); fillFontSelect($("#tm-font"), "Jalnan|400");
   initSub(); initClips(); initPreview(); initThumbMaker();
   $("#img-clear").onclick = () => { state.images.clear(); state.imageOrder = []; state.thumbFixed = null; state.videos.clear(); for (const u of thumbCache.values()) URL.revokeObjectURL(u); thumbCache.clear(); if (state.auto || state.mode === "vrew") onScriptChange(); else renderGrid(); };

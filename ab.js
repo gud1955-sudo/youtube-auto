@@ -9,7 +9,9 @@ const AB_KINDS = [
 const AB_NUM = /\d[\d,.]*\s?(?:[만억천백]+\s?)?(?:원|년|살|세|평|개월|달|일|시간|분|번|통|명|채)?/g;
 const abItems = AB_KINDS.map((k) => ({ ...k, own: null, src: null, bmp: null, dx: k.pan[0], dy: k.pan[1], zoom: 1, spans: [], run: 0 }));
 const abFont = (px) => `900 ${px}px "Noto Sans KR", "Malgun Gothic", sans-serif`;
-const abPhoto = (it) => it.own || state.images.get(clipScene()) || null;
+const abGen = (it) => state.gen?.results?.get("T" + "ABC"[abItems.indexOf(it)])?.blob || null; // 제작기가 만든 썸네일 사진
+const abPhoto = (it) => it.own || abGen(it) || state.images.get(clipScene()) || null;
+function abUse(i, f) { const it = abItems[i]; it.own = f; it.dx = it.pan[0]; it.dy = it.pan[1]; abDraw(it); }
 
 function abLines(it, raw) {
   const t = raw.replace(/[ \t]+\n/g, "\n").trim();
@@ -68,8 +70,9 @@ async function abDraw(it) {
     if (lines[1]) { abShade(ctx, 0, 520, 0, 610); abLine(ctx, it, lines[1], 1, n, { cy: 640, maxW: 1210, maxPx: 130 }); }
   }
   it.st.textContent = !f ? "사진이 없습니다" : !n ? "문구를 넣어 주세요" : "";
-  it.label.textContent = it.own ? "✓ " + it.own.name : f ? "또는 클릭 · 지금은 001 사진을 쓰는 중" : "또는 클릭해서 고르기";
-  it.label.parentElement?.classList.toggle("has", !!it.own); it.del.hidden = !it.own;
+  it.label.textContent = it.own ? it.own.name : abGen(it) ? "제작기가 만든 사진" : f ? "장면 1 사진을 쓰는 중" : "사진을 끌어다 놓으세요";
+  it.del.hidden = !it.own;
+  const can = state.gen?.thumbs?.some((t) => t.id === "ABC"[abItems.indexOf(it)]); it.make.hidden = !can; it.make.textContent = abGen(it) ? "사진 다시 만들기" : "사진 만들기";
   const ready = abItems.filter((x) => abPhoto(x) && x.ta?.value.trim()).length;
   $("#ab-state").textContent = ready ? `${ready}/3 준비됨` : ""; $("#ab-state").className = "state" + (ready === 3 ? " ok" : "");
 }
@@ -98,8 +101,15 @@ function initAB() {
     it.label = el("span", {}, ""); it.st = el("small", { class: "ab-miss" }, "");
     const inp = el("input", { type: "file", accept: "image/*", multiple: true, hidden: true });
     inp.addEventListener("change", () => { abTake(i, [...inp.files]); inp.value = ""; });
-    it.del = el("button", { type: "button", class: "ab-reset", hidden: true }, "이 사진 빼기 (001 사진으로)");
+    it.del = el("button", { type: "button", class: "ab-reset", hidden: true }, "빼기");
     it.del.addEventListener("click", () => { it.own = null; abDraw(it); });
+    it.make = el("button", { type: "button", class: "btn text", hidden: true }, "사진 만들기");
+    it.make.addEventListener("click", async () => {
+      if (!state.gen.key) return toast("설정에서 사진 키를 먼저 저장하세요");
+      it.make.disabled = true; it.make.textContent = "만드는 중…"; const id = "T" + "ABC"[i], had = !!abGen(it);
+      try { await genOne(id, had); if (state.gen.failed.has(id)) toast(state.gen.failed.get(id), 7000); else it.own = null; } catch (e) { toast(e.message, 7000); }
+      it.make.disabled = false; abDraw(it);
+    });
     const color = (c, label) => {
       const b = el("button", { type: "button", class: "ab-c", title: label, "aria-label": label }); b.style.background = AB_COLORS[c];
       b.addEventListener("pointerdown", (e) => e.preventDefault()); // 글자 고른 상태가 풀리지 않게
@@ -116,10 +126,11 @@ function initAB() {
     one.addEventListener("click", () => { if (!abPhoto(it) || !it.ta.value.trim()) return toast("사진과 문구를 먼저 넣어 주세요"); abSave(it, i); });
     const card = el("div", { class: "ab-card" },
       el("div", { class: "ab-h" }, el("b", {}, `${i + 1}. ${it.name}`), it.st), it.cv,
-      el("small", {}, it.tip), it.ta,
+      el("div", { class: "row ab-photo" }, it.label, el("label", { class: "btn text" }, "바꾸기", inp), it.make, it.del),
+      it.ta, el("small", {}, it.tip),
       el("div", { class: "row ab-tools" }, el("span", {}, "고른 글자 색"), color("w", "흰색"), color("y", "노랑"), color("r", "빨강"), reset),
       el("label", { class: "ab-zoom" }, "사진 크기", zoom),
-      el("label", { class: "drop small ab-pick" }, inp, el("strong", {}, "사진을 여기로 끌어다 놓으세요"), it.label), it.del, one);
+      one);
     let grab = null;
     it.cv.addEventListener("pointerdown", (e) => { grab = { x: e.clientX, y: e.clientY, dx: it.dx, dy: it.dy }; it.cv.setPointerCapture(e.pointerId); });
     it.cv.addEventListener("pointermove", (e) => { if (!grab) return; const k = 1280 / it.cv.getBoundingClientRect().width; it.dx = grab.dx + (e.clientX - grab.x) * k; it.dy = grab.dy + (e.clientY - grab.y) * k; abDraw(it); });
