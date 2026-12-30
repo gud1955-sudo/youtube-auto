@@ -139,7 +139,7 @@
   </section>
 
   <!-- 사진 만들기 -->
-  <section class="card" id="sec-gen" hidden>
+  <section class="card" id="sec-gen">
     <div class="card-head"><span class="num">3</span><h2>사진 자동 생성 <small>(선택 · Gemini API 키가 있을 때만)</small></h2><span class="state" id="gen-state"></span></div>
     <div class="row">
       <input type="password" id="gem-key" placeholder="Gemini API 키 (aistudio.google.com → Get API key)" autocomplete="off">
@@ -379,10 +379,10 @@
 <script src="lib/mp4-muxer.js?v=2"></script>
 <script src="lib/jszip.min.js?v=2"></script>
 <script src="app.js?v=66"></script>
-<script src="gen.js?v=1"></script>
+<script src="gen.js?v=2"></script>
 <script src="match.js?v=3"></script>
 <script src="tts.js?v=12"></script>
-<script src="ab.js?v=2"></script>
+<script src="ab.js?v=3"></script>
 <script>
 // 구글 키가 없을 때만 키 칸을 펼쳐 둠
 setTimeout(() => { if (!state.g?.key) document.querySelector("#voice-more").open = true; }, 900);

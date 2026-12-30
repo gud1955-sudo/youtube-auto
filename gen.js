@@ -10,8 +10,9 @@
 const GEM = {
   host: PARAMS.get("ghost") || "https://generativelanguage.googleapis.com",
   models: {
-    nb2: { id: "gemini-3.1-flash-image-preview", label: "Nano Banana 2 (고품질)", price: 0.067 },
-    nb: { id: "gemini-2.5-flash-image", label: "Nano Banana (저렴)", price: 0.039 },
+    nb21: { id: "gemini-nano-banana-2.1", label: "Nano Banana 2.1 (추천)", price: 0.0336 },
+    nb2: { id: "gemini-3.1-flash-image", label: "Nano Banana 2", price: 0.067 },
+    nb: { id: "gemini-2.5-flash-image", label: "Nano Banana (2027년 3월 종료)", price: 0.039 },
   },
   concurrency: 3,
   krw: 1400,
@@ -19,14 +20,17 @@ const GEM = {
 const STYLE_SUFFIX =
   " Photorealistic Korean drama still, natural skin texture, realistic lighting, shot on a full-frame camera — not an illustration, not a painting, not a cartoon, not anime." +
   " A single continuous photograph, one unbroken frame, no borders, no panels, no collage." +
-  " No text, no letters, no watermark, no logo, no caption, no subtitle anywhere in the image." +
-  " No letterbox, no black bars at the top or bottom; the image fills the entire frame edge to edge.";
+  "%TEXT% No letterbox, no black bars at the top or bottom; the image fills the entire frame edge to edge.";
+// 인물 소개 장면처럼 프롬프트가 이름 글자를 넣으라고 하면 그 글자만 허용
+const styleFor = (p) => STYLE_SUFFIX.replace("%TEXT%", /on-screen text overlay/i.test(p)
+  ? " No other text besides the requested name overlay, no watermark, no logo, no subtitle."
+  : " No text, no letters, no watermark, no logo, no caption, no subtitle anywhere in the image.");
 const PORTRAIT_SUFFIX =
   " A clear, front-facing head-and-shoulders portrait, face fully visible and sharply in focus, plain softly blurred neutral background, even soft lighting." +
   " Photorealistic photograph, natural skin texture — not an illustration, not a painting, not a cartoon. No text, no watermark.";
 
 state.gen = {
-  key: "", model: "nb2",
+  key: "", model: "nb21",
   chars: [], thumbs: [], scenes: [], errors: [],
   refs: new Map(),     // 이름 → Blob (참고 사진)
   results: new Map(),  // "S002" / "TA" → {blob, url}
@@ -127,7 +131,7 @@ async function gemGenerate(prompt, refChars, aspect) {
   const parts = [];
   const withRef = refChars.filter((c) => g.refs.has(c.name));
   if (withRef.length) {
-    parts.push({ text: `Reference photos are attached, one per character, in this order: ${withRef.map((c) => c.desc.split(",")[0]).join("; ")}. Use each reference photo only for that character's face, hairstyle and identity, and keep them identical in the new image. Do not copy the reference photo's background, pose or framing.` });
+    parts.push({ text: `Reference photos are attached, one per character, in this order: ${withRef.map((c) => c.desc.split("—")[0].trim().slice(0, 80)).join("; ")}. Use each reference photo only for that character's face, hairstyle and identity, and keep them identical in the new image. Do not copy the reference photo's background, pose or framing.` });
     for (const c of withRef) {
       const b = await shrinkRef(g.refs.get(c.name));
       parts.push({ inlineData: { mimeType: b.type || "image/jpeg", data: await blobToB64(b) } });
@@ -268,9 +272,9 @@ function renderThumbs() {
 
 function jobFor(id) {
   const g = state.gen;
-  if (id.startsWith("T")) { const t = g.thumbs.find((x) => "T" + x.id === id); if (!t) return null; const e = expandPrompt(t.prompt); return { id, text: e.text + STYLE_SUFFIX, used: e.used, aspect: "16:9" }; }
+  if (id.startsWith("T")) { const t = g.thumbs.find((x) => "T" + x.id === id); if (!t) return null; const e = expandPrompt(t.prompt); return { id, text: e.text + styleFor(e.text), used: e.used, aspect: "16:9" }; }
   const s = g.scenes.find((x) => "S" + x.num === id); if (!s) return null;
-  const e = expandPrompt(s.prompt); return { id, text: e.text + STYLE_SUFFIX, used: e.used, aspect: "16:9" };
+  const e = expandPrompt(s.prompt); return { id, text: e.text + styleFor(e.text), used: e.used, aspect: "16:9" };
 }
 
 async function genOne(id, fresh) {
@@ -357,7 +361,8 @@ async function regenScene(num) {
 async function initGen() {
   const g = state.gen;
   g.key = await store.get("gemKey", "");
-  g.model = await store.get("gemModel", "nb2");
+  g.model = await store.get("gemModel", "nb21");
+  if (!GEM.models[g.model]) g.model = "nb21";
   if (g.key) { $("#gem-key").value = g.key; $("#gem-key-state").textContent = "✓ 저장됨"; $("#gem-key-state").className = "state ok"; }
   const ms = $("#gem-model"); ms.innerHTML = "";
   for (const [k, v] of Object.entries(GEM.models)) ms.append(el("option", { value: k }, `${v.label} · 장당 약 ${Math.round(v.price * GEM.krw)}원`));
